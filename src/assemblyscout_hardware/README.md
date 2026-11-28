@@ -1,9 +1,39 @@
 # Base física y brazo
 
-Este paquete prepara la conexión entre ROS 2 y el ESP32. El puente de prueba
-acepta el mismo tópico `/assemblyscout/cmd_vel` que usa Gazebo; todavía no
-activa motores físicos ni genera odometría hasta medir encoder, ruedas y sentido
-de cada motor.
+Este paquete prepara la conexión entre ROS 2 y el ESP32. El puente acepta el
+mismo tópico `/assemblyscout/cmd_vel` que usa Gazebo. El firmware de la placa
+está en `firmware/assemblyscout_esp32/assemblyscout_esp32.ino`.
+
+## Base con ESP32
+
+La Raspberry envía órdenes por USB a 115200 baudios. El ESP32 aplica un
+watchdog de 500 ms: si deja de recibir una orden válida, ambos motores se
+detienen. También devuelve los ticks de encoders y las distancias de los tres
+VL53L0X en el mismo enlace serial.
+
+El mapa usado en el firmware es el cableado documentado por el equipo:
+
+| Función | GPIO ESP32 |
+|---|---:|
+| Encoder izquierdo A / B | 34 / 35 |
+| Encoder derecho A / B | 32 / 33 |
+| Cytron izquierda PWM / DIR | 27 / 14 |
+| Cytron derecha PWM / DIR | 25 / 26 |
+| I2C SDA / SCL | 21 / 22 |
+| VL53L0X frontal, izquierdo, derecho: XSHUT | 18, 19, 23 |
+
+Antes de cargarlo hay que instalar en Arduino CLI el core `esp32:esp32` y la
+biblioteca `VL53L0X` de Pololu. Antes del primer ensayo, revisar en el archivo
+del firmware `WHEEL_TRACK_M`, `MAX_WHEEL_MPS` y los flags de sentido de motor.
+El primer movimiento se prueba con las ruedas elevadas y velocidad limitada.
+
+Para ejecutar el puente en la Raspberry cuando el ESP32 esté cargado y conectado:
+
+```bash
+ros2 launch assemblyscout_hardware physical_base.launch.py transport:=serial serial_port:=/dev/ttyUSB0
+```
+
+El puerto se confirma antes con `ls /dev/ttyUSB* /dev/ttyACM*`.
 
 ## Brazo con tres MG995
 
