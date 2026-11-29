@@ -5,10 +5,12 @@ flujo PS4 -> safety_gate -> puente físico sin una Raspberry conectada.
 """
 
 import json
+import math
 import time
 
 import rclpy
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from sensor_msgs.msg import Range
 from std_msgs.msg import String
@@ -28,6 +30,14 @@ class Esp32Bridge(Node):
         self.declare_parameter('max_linear_mps', 0.15)
         self.declare_parameter('max_angular_radps', 0.70)
         self.declare_parameter('command_timeout_sec', 0.50)
+        # Calibración inicial medida sobre 0.40 m. Se ajustará al medir 1 m.
+        self.declare_parameter('left_ticks_per_meter', 5202.5)
+        self.declare_parameter('right_ticks_per_meter', 4615.0)
+        self.declare_parameter('left_encoder_sign', 1.0)
+        self.declare_parameter('right_encoder_sign', -1.0)
+        self.declare_parameter('wheel_track_m', 0.190)
+        self.declare_parameter('odom_frame_id', 'odom')
+        self.declare_parameter('base_frame_id', 'base_link')
 
         self.transport_name = self.get_parameter('transport').value
         self.serial = None
@@ -35,11 +45,19 @@ class Esp32Bridge(Node):
         self.last_command = Twist()
         self.last_command_time = None
         self.last_wire_line = None
+        self.serial_buffer = b''
+        self.odom_x = 0.0
+        self.odom_y = 0.0
+        self.odom_heading = 0.0
+        self.last_encoder_ticks = None
+        self.last_odom_time = None
 
         self.status_publisher = self.create_publisher(
             String, '/physical/bridge/status', 10)
         self.state_publisher = self.create_publisher(
             String, '/physical/esp32_state', 10)
+        self.odom_publisher = self.create_publisher(
+            Odometry, '/physical/odom', 10)
         self.range_publishers = {
             name: self.create_publisher(Range, f'/physical/range/{name}', 10)
             for name in ('front', 'left', 'right')
@@ -101,18 +119,41 @@ class Esp32Bridge(Node):
             self.get_logger().info(f'ESP32 simulado recibe: {wire_line.strip()}')
 
     def read_serial(self):
-        """Procesa todas las líneas completas disponibles del ESP32."""
-        while self.serial is not None and self.serial.in_waiting:
-            raw = self.serial.readline().decode('utf-8', errors='replace').strip()
-            if not raw:
-                continue
+        """Acumula bytes hasta tener una línea JSON completa del ESP32.
+
+        Un puerto serial no conserva los límites de las líneas: ``readline``
+        no bloqueante podía entregar media telemetría y producir JSON inválido.
+        """
+        if self.serial is None or not self.serial.in_waiting:
+            return
+        self.serial_buffer += self.serial.read(self.serial.in_waiting)
+        while b'\n' in self.serial_buffer:
+            raw_bytes, self.serial_buffer = self.serial_buffer.split(b'\n', 1)
+            raw = raw_bytes.decode('utf-8', errors='replace').strip()
+            self.process_serial_records(raw)
+
+    def process_serial_records(self, raw):
+        """Extrae estados JSON aunque el USB incluya texto de arranque."""
+        decoder = json.JSONDecoder()
+        while raw:
+            start = raw.find('{')
+            if start < 0:
+                return
+            raw = raw[start:]
             try:
-                self.publish_state(parse_state(raw))
-            except (ValueError, json.JSONDecodeError) as error:
+                message, consumed = decoder.raw_decode(raw)
+            except json.JSONDecodeError as error:
                 self.get_logger().warning(f'Telemetría ESP32 ignorada: {error}')
+                return
+            try:
+                self.publish_state(parse_state(json.dumps(message)))
+            except ValueError as error:
+                self.get_logger().warning(f'Telemetría ESP32 ignorada: {error}')
+            raw = raw[consumed:].lstrip()
 
     def publish_state(self, state):
         self.state_publisher.publish(String(data=json.dumps(state, sort_keys=True)))
+        self.publish_odometry(state)
         for name in ('front', 'left', 'right'):
             if name + '_m' not in state:
                 continue
@@ -125,6 +166,54 @@ class Esp32Bridge(Node):
             message.max_range = 2.00
             message.range = state[name + '_m'] if state[name + '_m'] is not None else float('inf')
             self.range_publishers[name].publish(message)
+
+    def publish_odometry(self, state):
+        """Integra encoders de la base diferencial sin modificar sus mandos."""
+        if 'left_ticks' not in state or 'right_ticks' not in state:
+            return
+        ticks = (state['left_ticks'], state['right_ticks'])
+        now = self.get_clock().now()
+        if self.last_encoder_ticks is None:
+            self.last_encoder_ticks = ticks
+            self.last_odom_time = now
+            return
+
+        left_per_meter = self.get_parameter('left_ticks_per_meter').value
+        right_per_meter = self.get_parameter('right_ticks_per_meter').value
+        wheel_track = self.get_parameter('wheel_track_m').value
+        if left_per_meter <= 0.0 or right_per_meter <= 0.0 or wheel_track <= 0.0:
+            self.get_logger().error('La calibración de odometría debe ser positiva.')
+            return
+        delta_left = ((ticks[0] - self.last_encoder_ticks[0]) /
+                      left_per_meter * self.get_parameter('left_encoder_sign').value)
+        delta_right = ((ticks[1] - self.last_encoder_ticks[1]) /
+                       right_per_meter * self.get_parameter('right_encoder_sign').value)
+        delta_distance = (delta_left + delta_right) / 2.0
+        delta_heading = (delta_right - delta_left) / wheel_track
+        midpoint_heading = self.odom_heading + delta_heading / 2.0
+        self.odom_x += delta_distance * math.cos(midpoint_heading)
+        self.odom_y += delta_distance * math.sin(midpoint_heading)
+        self.odom_heading = math.atan2(
+            math.sin(self.odom_heading + delta_heading),
+            math.cos(self.odom_heading + delta_heading),
+        )
+
+        message = Odometry()
+        message.header.stamp = now.to_msg()
+        message.header.frame_id = self.get_parameter('odom_frame_id').value
+        message.child_frame_id = self.get_parameter('base_frame_id').value
+        message.pose.pose.position.x = self.odom_x
+        message.pose.pose.position.y = self.odom_y
+        message.pose.pose.orientation.z = math.sin(self.odom_heading / 2.0)
+        message.pose.pose.orientation.w = math.cos(self.odom_heading / 2.0)
+        if self.last_odom_time is not None:
+            elapsed = (now - self.last_odom_time).nanoseconds / 1e9
+            if elapsed > 0.0:
+                message.twist.twist.linear.x = delta_distance / elapsed
+                message.twist.twist.angular.z = delta_heading / elapsed
+        self.odom_publisher.publish(message)
+        self.last_encoder_ticks = ticks
+        self.last_odom_time = now
 
     def publish_status(self, text):
         self.status_publisher.publish(String(data=text))

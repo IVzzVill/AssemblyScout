@@ -149,7 +149,9 @@ void setupSensors() {
 float sensorDistance(VL53L0X &sensor, bool ready) {
   if (!ready) return -1.0f;
   const uint16_t millimeters = sensor.readRangeContinuousMillimeters();
-  if (sensor.timeoutOccurred()) return -1.0f;
+  // La librería representa lectura inválida/sin eco como 65535 mm.
+  // Nunca debe convertirse a una distancia física para ROS.
+  if (sensor.timeoutOccurred() || millimeters == 65535) return -1.0f;
   return millimeters / 1000.0f;
 }
 

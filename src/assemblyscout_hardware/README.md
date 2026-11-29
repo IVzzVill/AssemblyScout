@@ -8,7 +8,7 @@ está en `firmware/assemblyscout_esp32/assemblyscout_esp32.ino`.
 
 La Raspberry envía órdenes por USB a 115200 baudios. El ESP32 aplica un
 watchdog de 500 ms: si deja de recibir una orden válida, ambos motores se
-detienen. También devuelve los ticks de encoders y las distancias de los tres
+detienen. También devuelve los ticks de encoders y las distancias de hasta tres
 VL53L0X en el mismo enlace serial.
 
 El mapa usado en el firmware es el cableado documentado por el equipo:
@@ -34,6 +34,17 @@ ros2 launch assemblyscout_hardware physical_base.launch.py transport:=serial ser
 ```
 
 El puerto se confirma antes con `ls /dev/ttyUSB* /dev/ttyACM*`.
+
+El puente publica `/physical/odom` a partir de los encoders. La primera
+calibración usa la prueba de 40 cm: 5202.5 ticks/m a la izquierda y 4615.0
+ticks/m a la derecha, con el encoder derecho invertido. Es una referencia
+provisional: se ajustará cuando haya espacio para medir un metro completo.
+
+Actualmente los sensores frontal y derecho están comprobados. El tercer
+VL53L0X bloquea el bus I2C cuando se conecta y debe sustituirse o revisarse
+antes de activar los tres a la vez. El sketch
+`firmware/vl53_diagnostic/vl53_diagnostic.ino` permite comprobarlos uno por
+uno sin arrancar motores ni ROS.
 
 ## Brazo con tres MG995
 

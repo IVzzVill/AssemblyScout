@@ -1,0 +1,109 @@
+"""Arranca los componentes comprobados del robot físico.
+
+Este launch no inicia Gazebo, RViz ni la misión autónoma. Solo conecta el
+hardware ya validado y deja la base detenida hasta recibir una orden del mando.
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
+        DeclareLaunchArgument(
+            'c920_device',
+            default_value='/dev/video0',
+        ),
+        DeclareLaunchArgument(
+            'yuji_device',
+            default_value='/dev/video2',
+        ),
+        DeclareLaunchArgument('camera_framerate', default_value='15.0'),
+        DeclareLaunchArgument('web_port', default_value='8080'),
+        Node(
+            package='assemblyscout_hardware',
+            executable='esp32_bridge',
+            name='esp32_bridge',
+            parameters=[{
+                'transport': 'serial',
+                'serial_port': LaunchConfiguration('serial_port'),
+                'max_linear_mps': 0.15,
+                'max_angular_radps': 0.70,
+            }],
+            output='screen',
+        ),
+        Node(
+            package='joy',
+            executable='game_controller_node',
+            name='game_controller',
+            parameters=[{
+                'deadzone': 0.05,
+                'autorepeat_rate': 20.0,
+            }],
+            output='screen',
+        ),
+        Node(
+            package='assemblyscout_teleop',
+            executable='ps4_teleop',
+            name='ps4_teleop',
+            parameters=[{
+                'cmd_vel_topic': '/assemblyscout/cmd_vel',
+                'max_linear': 0.10,
+                'max_angular': 0.50,
+            }],
+            output='screen',
+        ),
+        Node(
+            package='usb_cam',
+            executable='usb_cam_node_exe',
+            name='navigation_camera',
+            parameters=[{
+                'camera_name': 'c920_navigation',
+                'frame_id': 'base_camera_link',
+                'video_device': LaunchConfiguration('c920_device'),
+                'pixel_format': 'yuyv',
+                'image_width': 640,
+                'image_height': 480,
+                'framerate': LaunchConfiguration('camera_framerate'),
+                'io_method': 'mmap',
+            }],
+            remappings=[
+                ('image_raw', '/assemblyscout/base/camera/image'),
+                ('camera_info', '/assemblyscout/base/camera/camera_info'),
+            ],
+            output='screen',
+        ),
+        Node(
+            package='usb_cam',
+            executable='usb_cam_node_exe',
+            name='inspection_camera',
+            parameters=[{
+                'camera_name': 'yuji_inspection',
+                'frame_id': 'inspection_camera_optical_link',
+                'video_device': LaunchConfiguration('yuji_device'),
+                'pixel_format': 'yuyv',
+                'image_width': 640,
+                'image_height': 480,
+                'framerate': LaunchConfiguration('camera_framerate'),
+                'io_method': 'mmap',
+            }],
+            remappings=[
+                ('image_raw', '/assemblyscout/arm/camera/image'),
+                ('camera_info', '/assemblyscout/arm/camera/camera_info'),
+            ],
+            output='screen',
+        ),
+        Node(
+            package='web_video_server',
+            executable='web_video_server',
+            name='web_video_server',
+            parameters=[{
+                'address': '0.0.0.0',
+                'port': LaunchConfiguration('web_port'),
+            }],
+            output='screen',
+        ),
+    ])

@@ -64,6 +64,22 @@ torque o continuidad eléctrica.
 La vista de inspección prevista es una por estación. Las posturas actuales son
 aproximaciones de simulación y se validarán con el asesor y el montaje físico.
 
+### Integración física comprobada
+
+- Comunicación estable entre la Raspberry Pi 5 y el ESP32 por USB serial.
+- Control manual de la base con mando PS4, motores Cytron y paro por watchdog
+  del ESP32 cuando dejan de llegar órdenes.
+- Encoders de ambas ruedas y odometría física publicada en `/physical/odom`.
+  La prueba de 40 cm dio una distancia estimada de 44.9 cm; la calibración se
+  ajustará con recorridos más largos.
+- Cámara Logitech C920 para navegación y cámara Yuji para inspección, ambas a
+  15 fps y disponibles desde el visor web de ROS.
+- Dos VL53L0X funcionales: frontal y derecho. El tercer sensor queda pendiente
+  de sustitución o reparación.
+
+El launch físico vive en el paquete `assemblyscout_physical`; no inicia Gazebo,
+RViz, autonomía ni el brazo.
+
 ### Pendiente
 
 - Habilitar la parada del recorrido al detectar cada marca roja de estación.
@@ -71,9 +87,10 @@ aproximaciones de simulación y se validarán con el asesor y el montaje físico
   inspección de Estación 1 y Estación 2.
 - Guardar una captura por estación con fecha y analizar si la pieza está
   conforme o presenta una anomalía visible.
-- Llevar el sistema a la Raspberry Pi y mover la base física con PS4.
-- Integrar motores, encoders, sensores de proximidad y seguridad física.
+- Sustituir o reparar el tercer VL53L0X y validar los tres sensores juntos.
+- Identificar e integrar la IMU física.
 - Conectar y probar los tres MG995 con alimentación independiente.
+- Adaptar la navegación autónoma a la odometría y sensores físicos.
 
 ## Arquitectura de comunicación actual via teleop
 
@@ -123,6 +140,23 @@ Para demostrar el seguimiento automático de la cinta azul sin mezclar órdenes 
 ros2 launch robot_description gazebo.launch.py use_joystick:=false use_autonomy:=true
 ```
 
+### Robot físico
+
+En la Raspberry Pi, con el ESP32, las dos cámaras y el mando conectados:
+
+```bash
+cd ~/AssemblyScout
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch assemblyscout_physical physical_robot.launch.py
+```
+
+La C920 publica `/assemblyscout/base/camera/image` y la Yuji publica
+`/assemblyscout/arm/camera/image`. El visor web queda disponible en:
+
+- `http://<IP_RASPBERRY>:8080/stream_viewer?topic=/assemblyscout/base/camera/image`
+- `http://<IP_RASPBERRY>:8080/stream_viewer?topic=/assemblyscout/arm/camera/image`
+
 Los controles actuales son:
 
 - **R2:** avanzar
@@ -142,10 +176,23 @@ AssemblyScout/
 ├── README.md
 └── src/
     ├── assemblyscout_hardware/ # Puente preparado para ESP32 y pruebas físicas
+    ├── assemblyscout_physical/ # Launch exclusivo del robot físico y cámaras
     ├── assemblyscout_teleop/   # Control PS4 y filtro de seguridad
     ├── assemblyscout_autonomy/ # Visión y seguimiento automático de la ruta
     └── robot_description/     # URDF, mallas, mundos, launch, RViz y Gazebo
 ```
+
+### Dónde encontrar cada parte
+
+- Para ejecutar o modificar la **simulación**, consulta `robot_description`.
+- Para el cableado, firmware y comunicación con el **ESP32**, consulta
+  `assemblyscout_hardware`.
+- Para arrancar el **robot físico** con cámaras y mando, consulta
+  `assemblyscout_physical`.
+- Para el mando PS4 y el monitor de proximidad, consulta
+  `assemblyscout_teleop`.
+- Para el seguimiento visual autónomo de la ruta simulada, consulta
+  `assemblyscout_autonomy`.
 
 Los README internos conservan la documentación técnica y las evidencias de las
 entregas anteriores:
