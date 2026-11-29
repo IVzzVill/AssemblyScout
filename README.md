@@ -53,20 +53,27 @@ torque o continuidad eléctrica.
 - Comunicación entre ROS 2, Gazebo, el control y RViz. Cada lanzamiento inicia
   desde el mundo base, sin conservar obstáculos ni posiciones de una sesión
   anterior.
+- Navegación automática opcional en simulación: la cámara baja del chasis
+  detecta exclusivamente la cinta azul, centra la base y reduce la velocidad
+  en curvas. La ruta usa rectas y arcos graduales para mantener la cinta dentro
+  del campo de visión. Las sombras y las marcas rojas de estación no cuentan
+  como ruta. La velocidad de referencia actual es 0.065 m/s.
+- Imagen de depuración de visión: muestra la zona del piso analizada, la cinta
+  aceptada y los centros que alimentan al controlador.
 
 La vista de inspección prevista es una por estación. Las posturas actuales son
 aproximaciones de simulación y se validarán con el asesor y el montaje físico.
 
 ### Pendiente
 
-- Validar las tres posturas: reposo, Estación 1 y Estación 2.
-- Ajustar su posición en cada estación.
+- Habilitar la parada del recorrido al detectar cada marca roja de estación.
+- Mover el brazo sólo después de detener la base y validar las posturas de
+  inspección de Estación 1 y Estación 2.
 - Guardar una captura por estación con fecha y analizar si la pieza está
   conforme o presenta una anomalía visible.
 - Llevar el sistema a la Raspberry Pi y mover la base física con PS4.
 - Integrar motores, encoders, sensores de proximidad y seguridad física.
 - Conectar y probar los tres MG995 con alimentación independiente.
-- Automatizar el recorrido: inicio, Estación 1, Estación 2 y regreso.
 
 ## Arquitectura de comunicación actual via teleop
 
@@ -110,6 +117,12 @@ RViz o sin acomodar las ventanas:
 ros2 launch robot_description gazebo.launch.py use_rviz:=false arrange_windows:=false
 ```
 
+Para demostrar el seguimiento automático de la cinta azul sin mezclar órdenes del mando PS4:
+
+```bash
+ros2 launch robot_description gazebo.launch.py use_joystick:=false use_autonomy:=true
+```
+
 Los controles actuales son:
 
 - **R2:** avanzar
@@ -130,6 +143,7 @@ AssemblyScout/
 └── src/
     ├── assemblyscout_hardware/ # Puente preparado para ESP32 y pruebas físicas
     ├── assemblyscout_teleop/   # Control PS4 y filtro de seguridad
+    ├── assemblyscout_autonomy/ # Visión y seguimiento automático de la ruta
     └── robot_description/     # URDF, mallas, mundos, launch, RViz y Gazebo
 ```
 

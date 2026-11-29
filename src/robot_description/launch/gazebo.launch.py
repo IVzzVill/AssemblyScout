@@ -22,6 +22,10 @@ def generate_launch_description():
     use_joystick = LaunchConfiguration('use_joystick')
     use_rviz = LaunchConfiguration('use_rviz')
     arrange_windows = LaunchConfiguration('arrange_windows')
+    use_autonomy = LaunchConfiguration('use_autonomy')
+    use_line_vision = LaunchConfiguration('use_line_vision')
+    calibration_station_1 = LaunchConfiguration('calibration_station_1')
+    enable_arm = LaunchConfiguration('enable_arm')
 
     gazebo_resources = AppendEnvironmentVariable(
         'GZ_SIM_RESOURCE_PATH', str(package.parent)
@@ -63,6 +67,9 @@ def generate_launch_description():
         arguments=[
             '-name', 'assemblyscout',
             '-topic', 'robot_description',
+            '-x', '0.350',
+            '-y', '-0.100',
+            '-Y', '0.000',
             '-z', '0.0135',
         ],
         output='screen',
@@ -81,6 +88,9 @@ def generate_launch_description():
             '/assemblyscout/range/left/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
             '/assemblyscout/range/right/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
             '/assemblyscout/safety/status@std_msgs/msg/String]gz.msgs.StringMsg',
+            '/assemblyscout/arm/turret_position@std_msgs/msg/Float64]gz.msgs.Double',
+            '/assemblyscout/arm/shoulder_position@std_msgs/msg/Float64]gz.msgs.Double',
+            '/assemblyscout/arm/elbow_position@std_msgs/msg/Float64]gz.msgs.Double',
         ],
         output='screen',
     )
@@ -120,11 +130,43 @@ def generate_launch_description():
         parameters=[{
             'input_topic': '/assemblyscout/cmd_vel_raw',
             'output_topic': '/assemblyscout/cmd_vel',
-            'stop_distance': 0.20,
-            'slow_distance': 0.60,
             'detection_distance': 0.65,
-            'side_stop_distance': 0.18,
         }],
+        output='screen',
+    )
+
+    base_image_bridge = Node(
+        package='ros_gz_image',
+        executable='image_bridge',
+        arguments=['/assemblyscout/base/camera/image'],
+        condition=IfCondition(use_line_vision),
+        output='screen',
+    )
+
+    line_vision = Node(
+        package='assemblyscout_autonomy',
+        executable='line_vision',
+        condition=IfCondition(use_line_vision),
+        output='screen',
+    )
+
+    line_debug_view = Node(
+        package='rqt_image_view',
+        executable='rqt_image_view',
+        arguments=['/assemblyscout/vision/debug_image'],
+        condition=IfCondition(use_line_vision),
+        output='screen',
+    )
+
+    mission_controller = Node(
+        package='assemblyscout_autonomy',
+        executable='mission_controller',
+        parameters=[{
+            'use_sim_time': True,
+            'calibration_station_1': calibration_station_1,
+            'enable_arm': enable_arm,
+        }],
+        condition=IfCondition(use_autonomy),
         output='screen',
     )
 
@@ -154,20 +196,6 @@ def generate_launch_description():
         condition=IfCondition(arrange_windows),
     )
 
-    # Referencias iniciales: el brazo queda en la postura CAD, pero sus tres
-    # juntas siguen activas y listas para recibir nuevas referencias.
-    hold_arm_pose = TimerAction(
-        period=4.0,
-        actions=[
-            ExecuteProcess(cmd=['gz', 'topic', '-t', '/assemblyscout/arm/turret_position',
-                                '-m', 'gz.msgs.Double', '-p', 'data: 0.0'], output='screen'),
-            ExecuteProcess(cmd=['gz', 'topic', '-t', '/assemblyscout/arm/shoulder_position',
-                                '-m', 'gz.msgs.Double', '-p', 'data: 0.0'], output='screen'),
-            ExecuteProcess(cmd=['gz', 'topic', '-t', '/assemblyscout/arm/elbow_position',
-                                '-m', 'gz.msgs.Double', '-p', 'data: 0.0'], output='screen'),
-        ],
-    )
-
     start_fresh_simulation = TimerAction(
         period=1.0,
         actions=[
@@ -178,9 +206,12 @@ def generate_launch_description():
             joystick,
             teleop,
             safety_gate,
+            base_image_bridge,
+            line_vision,
+            line_debug_view,
+            mission_controller,
             rviz,
             window_arranger,
-            hold_arm_pose,
         ],
     )
 
@@ -199,6 +230,26 @@ def generate_launch_description():
             'arrange_windows',
             default_value='true',
             description='Acomoda Gazebo y RViz en mitades de la pantalla',
+        ),
+        DeclareLaunchArgument(
+            'use_line_vision',
+            default_value='true',
+            description='Inicia la cámara del chasis y el diagnóstico negro/azul',
+        ),
+        DeclareLaunchArgument(
+            'use_autonomy',
+            default_value='false',
+            description='Ejecuta la misión automática; úsalo sin teleoperación',
+        ),
+        DeclareLaunchArgument(
+            'calibration_station_1',
+            default_value='false',
+            description='Se detiene en estación 1 y deja el brazo libre para ajustar sus tres juntas',
+        ),
+        DeclareLaunchArgument(
+            'enable_arm',
+            default_value='false',
+            description='Mantiene el brazo sin órdenes durante la navegación',
         ),
         gazebo_resources,
         gazebo_gui_plugins,

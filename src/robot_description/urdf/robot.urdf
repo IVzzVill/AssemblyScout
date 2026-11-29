@@ -52,16 +52,18 @@
   <joint name="base_camera_mount_joint" type="fixed">
     <parent link="base_link" />
     <child link="base_camera_link" />
-    <!-- Centro óptico sobre la C920 modelada en el chasis, detrás del borde
-         frontal que tapaba la vista anterior. -->
-    <origin xyz="0.035 0 0.115" rpy="0 0 0" />
+    <!-- Cámara de navegación: la C920 real ve mayormente el piso y apenas
+         el borde frontal de acrílico en la parte inferior. El montaje queda
+         detrás del borde y con inclinación hacia abajo para que la cinta bajo
+         el chasis tenga prioridad sobre los tramos lejanos. -->
+    <origin xyz="0.045 0 0.065" rpy="0 0.48 0" />
   </joint>
   <gazebo reference="base_camera_link">
     <sensor name="base_camera" type="camera">
       <always_on>true</always_on><visualize>true</visualize><update_rate>10</update_rate>
       <topic>/assemblyscout/base/camera/image</topic>
       <camera>
-        <horizontal_fov>1.0471975512</horizontal_fov>
+        <horizontal_fov>1.16</horizontal_fov>
         <image><width>1280</width><height>720</height><format>R8G8B8</format></image>
         <clip><near>0.05</near><far>5.0</far></clip>
       </camera>
@@ -229,6 +231,7 @@
   <joint name="inspection_camera_mount_joint" type="fixed">
     <parent link="forearm_camera_link" />
     <child link="inspection_camera_optical_link" />
+    <!-- Montaje virtual comprobado: se ajustará con capturas de estación. -->
     <origin xyz="0.1202176 0.0242732 0.1313684" rpy="0 0 0" />
   </joint>
   <gazebo reference="inspection_camera_optical_link">

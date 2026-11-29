@@ -27,13 +27,13 @@
       <!-- Gazebo ya proporciona en su barra el botón Spawn para insertar cajas. -->
       <!-- Dibuja en la escena los haces y puntos de impacto de los tres sensores. -->
       <plugin filename="VisualizeLidar" name="Visualize Lidar"/>
-      <!-- Vista en tiempo real de la cámara virtual del brazo. -->
-      <plugin filename="ImageDisplay" name="Inspection camera">
-        <topic>/assemblyscout/arm/camera/image</topic>
-      </plugin>
-      <!-- Vista fija del chasis: representa la Logitech C920. -->
-      <plugin filename="ImageDisplay" name="Base camera">
+      <!-- Cámara baja del chasis: única cámara de navegación. -->
+      <plugin filename="ImageDisplay" name="NAVEGACIÓN — cámara del chasis">
         <topic>/assemblyscout/base/camera/image</topic>
+      </plugin>
+      <!-- Yuji sólo se consulta al detenerse frente a una pieza. -->
+      <plugin filename="ImageDisplay" name="INSPECCIÓN — Yuji">
+        <topic>/assemblyscout/arm/camera/image</topic>
       </plugin>
       <!-- Indicadores verde, amarillo y rojo para el estado de proximidad. -->
       <plugin filename="SafetyStatusPanel" name="Safety status">
@@ -79,26 +79,51 @@
       <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>8 8</size></plane></geometry><material><ambient>0.25 0.27 0.30 1</ambient><diffuse>0.25 0.27 0.30 1</diffuse></material></visual>
     </link></model>
 
-    <!-- Circuito visual continuo: 1 / azul llega a estación 1, 2 / cian
-         bordea la banda hacia estación 2 y 3 / morado vuelve al inicio.
-         Es guía de validación; la navegación autónoma usará estos puntos. -->
+    <!-- Ruta abierta orientada desde el frente del robot. -->
     <model name="route_markings"><static>true</static><link name="link">
-      <!-- Ruta 1: origen (0, 0) a parada de estación 1 (0.95, 0.55). -->
-      <visual name="route_1_blue_a"><pose>0.30 0.00 0.003 0 0 0</pose><geometry><box><size>0.60 0.05 0.006</size></box></geometry><material><ambient>0.05 0.25 0.95 1</ambient><diffuse>0.05 0.25 0.95 1</diffuse></material></visual>
-      <visual name="route_1_blue_b"><pose>0.71 0.14 0.003 0 0 0.904</pose><geometry><box><size>0.356 0.05 0.006</size></box></geometry><material><ambient>0.05 0.25 0.95 1</ambient><diffuse>0.05 0.25 0.95 1</diffuse></material></visual>
-      <visual name="route_1_blue_c"><pose>0.885 0.415 0.003 0 0 1.122</pose><geometry><box><size>0.300 0.05 0.006</size></box></geometry><material><ambient>0.05 0.25 0.95 1</ambient><diffuse>0.05 0.25 0.95 1</diffuse></material></visual>
-      <!-- Ruta 2: rodea la banda por su lado exterior, sin cruzarla. -->
-      <visual name="route_2_cyan_a"><pose>1.025 0.725 0.003 0 0 1.166</pose><geometry><box><size>0.381 0.05 0.006</size></box></geometry><material><ambient>0.04 0.92 0.82 1</ambient><diffuse>0.04 0.92 0.82 1</diffuse></material></visual>
-      <visual name="route_2_cyan_b"><pose>1.425 0.90 0.003 0 0 0</pose><geometry><box><size>0.650 0.05 0.006</size></box></geometry><material><ambient>0.04 0.92 0.82 1</ambient><diffuse>0.04 0.92 0.82 1</diffuse></material></visual>
-      <visual name="route_2_cyan_c"><pose>2.085 0.375 0.003 0 0 -1.003</pose><geometry><box><size>1.246 0.05 0.006</size></box></geometry><material><ambient>0.04 0.92 0.82 1</ambient><diffuse>0.04 0.92 0.82 1</diffuse></material></visual>
-      <visual name="route_2_cyan_d"><pose>2.435 -0.35 0.003 0 0 -1.496</pose><geometry><box><size>0.401 0.05 0.006</size></box></geometry><material><ambient>0.04 0.92 0.82 1</ambient><diffuse>0.04 0.92 0.82 1</diffuse></material></visual>
-      <!-- Ruta 3: regreso amplio por debajo de la celda. -->
-      <visual name="route_3_purple_a"><pose>2.50 -0.825 0.003 0 0 -1.391</pose><geometry><box><size>0.559 0.05 0.006</size></box></geometry><material><ambient>0.64 0.10 0.94 1</ambient><diffuse>0.64 0.10 0.94 1</diffuse></material></visual>
-      <visual name="route_3_purple_b"><pose>1.325 -1.10 0.003 0 0 3.14159</pose><geometry><box><size>2.450 0.05 0.006</size></box></geometry><material><ambient>0.64 0.10 0.94 1</ambient><diffuse>0.64 0.10 0.94 1</diffuse></material></visual>
-      <visual name="route_3_purple_c"><pose>0.05 -0.55 0.003 0 0 1.662</pose><geometry><box><size>1.104 0.05 0.006</size></box></geometry><material><ambient>0.64 0.10 0.94 1</ambient><diffuse>0.64 0.10 0.94 1</diffuse></material></visual>
-      <!-- Barras: la base se detiene aquí para inspeccionar. -->
-      <visual name="stop_station_1"><pose>0.95 0.55 0.004 0 0 1.122</pose><geometry><box><size>0.04 0.34 0.008</size></box></geometry><material><ambient>0.98 0.74 0.12 1</ambient><diffuse>0.98 0.74 0.12 1</diffuse></material></visual>
-      <visual name="stop_station_2"><pose>2.45 -0.55 0.004 0 0 -1.496</pose><geometry><box><size>0.04 0.34 0.008</size></box></geometry><material><ambient>0.98 0.74 0.12 1</ambient><diffuse>0.98 0.74 0.12 1</diffuse></material></visual>
+      <!-- Cinta azul: Inicio, Celda 1, Celda 2 y fin. -->
+      <!-- Primer giro redondeado: conserva Inicio y Celda 1, pero elimina
+           la esquina de 90° que dejaba la cinta fuera de la cámara. -->
+      <visual name="route_inicio_to_curva_1"><pose>0.515 -0.100 0.003 0 0 0.0000</pose><geometry><box><size>0.330 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_1_1"><pose>0.7085 -0.0963 0.003 0 0 0.1309</pose><geometry><box><size>0.0574 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_1_2"><pose>0.7635 -0.0815 0.003 0 0 0.3927</pose><geometry><box><size>0.0574 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_1_3"><pose>0.8128 -0.0530 0.003 0 0 0.6545</pose><geometry><box><size>0.0574 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_1_4"><pose>0.8530 -0.0128 0.003 0 0 0.9163</pose><geometry><box><size>0.0574 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_1_5"><pose>0.8815 0.0365 0.003 0 0 1.1781</pose><geometry><box><size>0.0574 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_1_6"><pose>0.8963 0.0915 0.003 0 0 1.4399</pose><geometry><box><size>0.0574 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_subida_inicio_to_celda_1"><pose>0.900 0.285 0.003 0 0 1.5708</pose><geometry><box><size>0.330 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_celda_1_to_curva_salida"><pose>0.9000 0.7500 0.003 0 0 1.5708</pose><geometry><box><size>0.6000 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_1_1"><pose>0.9000 1.0800 0.003 0 0 1.5708</pose><geometry><box><size>0.0600 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_1_2"><pose>0.9100 1.1350 0.003 0 0 1.1903</pose><geometry><box><size>0.0539 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_1_3"><pose>0.9400 1.1700 0.003 0 0 0.4636</pose><geometry><box><size>0.0447 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_1_4"><pose>0.9875 1.1750 0.003 0 0 -0.1799</pose><geometry><box><size>0.0559 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_1_5"><pose>1.0475 1.1550 0.003 0 0 -0.4324</pose><geometry><box><size>0.0716 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_1_6"><pose>1.1050 1.1225 0.003 0 0 -0.6107</pose><geometry><box><size>0.0610 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_salida_celda_1_to_borde_izquierdo"><pose>1.4400 0.9775 0.003 0 0 -0.3902</pose><geometry><box><size>0.6704 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_borde_izquierdo_to_diagonal_superior"><pose>1.925 0.425 0.003 0 0 -1.1802</pose><geometry><box><size>0.919 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <!-- Curva suave de acceso a Celda 2: conserva los mismos extremos. -->
+      <visual name="route_diagonal_superior_to_curva_celda_2"><pose>2.200 -0.014 0.003 0 0 -0.1419</pose><geometry><box><size>0.202 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_celda_2_a"><pose>2.324 -0.038 0.003 0 0 -0.3300</pose><geometry><box><size>0.053 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_celda_2_b"><pose>2.371 -0.065 0.003 0 0 -0.6200</pose><geometry><box><size>0.060 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_celda_2_c"><pose>2.410 -0.112 0.003 0 0 -0.9500</pose><geometry><box><size>0.061 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_celda_2_d"><pose>2.438 -0.163 0.003 0 0 -1.2600</pose><geometry><box><size>0.058 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_entrada_superior_celda_2_to_celda_2"><pose>2.450 -0.360 0.003 0 0 -1.5708</pose><geometry><box><size>0.380 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <!-- Salida de Celda 2: arco de 90° en vez de vértice seco. -->
+      <visual name="route_celda_2_to_curva_salida"><pose>2.450 -0.650 0.003 0 0 -1.5708</pose><geometry><box><size>0.200 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_2_a"><pose>2.444 -0.779 0.003 0 0 -1.7610</pose><geometry><box><size>0.058 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_2_b"><pose>2.423 -0.832 0.003 0 0 -2.1640</pose><geometry><box><size>0.059 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_2_c"><pose>2.382 -0.873 0.003 0 0 -2.5490</pose><geometry><box><size>0.059 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_salida_celda_2_d"><pose>2.329 -0.895 0.003 0 0 -2.9510</pose><geometry><box><size>0.058 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_salida_celda_2_to_curva_final"><pose>1.2200 -0.9000 0.003 0 0 3.1416</pose><geometry><box><size>2.1600 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_final_1"><pose>0.1219 -0.8976 0.003 0 0 3.0107</pose><geometry><box><size>0.0365 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_final_2"><pose>0.0869 -0.8882 0.003 0 0 2.7489</pose><geometry><box><size>0.0365 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_final_3"><pose>0.0555 -0.8701 0.003 0 0 2.4871</pose><geometry><box><size>0.0365 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_final_4"><pose>0.0299 -0.8445 0.003 0 0 2.2253</pose><geometry><box><size>0.0365 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_final_5"><pose>0.0118 -0.8131 0.003 0 0 1.9635</pose><geometry><box><size>0.0365 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_curva_final_6"><pose>0.0024 -0.7781 0.003 0 0 1.7017</pose><geometry><box><size>0.0365 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="route_lateral_derecho_to_fin"><pose>0.0000 -0.5550 0.003 0 0 1.5708</pose><geometry><box><size>0.4100 0.05 0.006</size></box></geometry><material><ambient>0.03 0.16 0.90 1</ambient><diffuse>0.03 0.20 1.00 1</diffuse></material></visual>
+      <visual name="stop_cell_1"><pose>0.900 0.450 0.004 0 0 0.0000</pose><geometry><box><size>0.34 0.05 0.008</size></box></geometry><material><ambient>0.95 0.05 0.05 1</ambient><diffuse>0.95 0.05 0.05 1</diffuse></material></visual>
+      <visual name="stop_cell_2"><pose>2.450 -0.550 0.004 0 0 0.0000</pose><geometry><box><size>0.34 0.05 0.008</size></box></geometry><material><ambient>0.95 0.05 0.05 1</ambient><diffuse>0.95 0.05 0.05 1</diffuse></material></visual>
     </link></model>
 
     <!-- Bases 0.15 x 0.12 m. Estación 1 queda a la izquierda propia y estación 2 a la derecha propia. -->
