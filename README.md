@@ -47,9 +47,9 @@ torque o continuidad eléctrica.
 - Tres sensores láser simulados: frontal, izquierdo y derecho.
 - Panel de proximidad en Gazebo que muestra por sensor una distancia real,
   estado libre/cerca/obstáculo y permite insertar cajas de prueba.
-- Filtro de seguridad: las lecturas frontales reducen o detienen únicamente el
-  avance; las laterales informan proximidad sin bloquear el giro para permitir
-  maniobrar y evitar un obstáculo.
+- Monitor de proximidad: muestra las lecturas frontales y laterales sin alterar
+  por ahora la teleoperación ni el seguimiento automático. La estrategia de
+  evitar o detener ante obstáculos se añadirá tras validar la ruta física.
 - Comunicación entre ROS 2, Gazebo, el control y RViz. Cada lanzamiento inicia
   desde el mundo base, sin conservar obstáculos ni posiciones de una sesión
   anterior.
@@ -96,8 +96,8 @@ Gazebo: control diferencial, odometría y estados articulares
 ```
 
 El nodo `safety_gate` es el único que entrega velocidad al control diferencial.
-Así se evita que una orden anterior continúe moviendo la base y se mantiene una
-ruta clara entre el control y la simulación.
+Conserva el paro por ausencia de una orden reciente y publica el estado de los
+sensores, sin modificar todavía la velocidad por proximidad.
 
 ## Ejecución
 

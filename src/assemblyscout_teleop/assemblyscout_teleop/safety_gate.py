@@ -18,10 +18,7 @@ class SafetyGate(Node):
         super().__init__('safety_gate')
         self.declare_parameter('input_topic', '/assemblyscout/cmd_vel_raw')
         self.declare_parameter('output_topic', '/assemblyscout/cmd_vel')
-        self.declare_parameter('stop_distance', 0.20)
-        self.declare_parameter('slow_distance', 0.60)
         self.declare_parameter('detection_distance', 0.65)
-        self.declare_parameter('side_stop_distance', 0.18)
         self.declare_parameter('sensor_timeout_sec', 0.50)
         self.declare_parameter('command_timeout_sec', 0.50)
 
@@ -47,7 +44,7 @@ class SafetyGate(Node):
         self.create_timer(0.05, self.publish_safe_command)
         self.last_status = None
         self.get_logger().info(
-            'Filtro activo: el frente reduce o detiene el avance; los laterales informan proximidad.')
+            'Monitor activo: publica proximidad sin modificar el movimiento de la base.')
 
     def command_callback(self, message):
         self.command = message
@@ -69,13 +66,7 @@ class SafetyGate(Node):
         """Clasifica una lectura sin depender de la orden de movimiento."""
         if distance is None:
             return 'unknown'
-        if sensor == 'front':
-            if distance <= self.get_parameter('stop_distance').value:
-                return 'blocked'
-            if distance <= self.get_parameter('detection_distance').value:
-                return 'caution'
-            return 'free'
-        if distance <= self.get_parameter('side_stop_distance').value:
+        if distance <= 0.20:
             return 'blocked'
         if distance <= self.get_parameter('detection_distance').value:
             return 'caution'
@@ -101,10 +92,8 @@ class SafetyGate(Node):
             'stamp_monotonic_s': round(now, 3),
             'source': 'laser_scan',
             'thresholds_m': {
-                'front_stop': self.get_parameter('stop_distance').value,
-                'front_caution': self.get_parameter('slow_distance').value,
                 'detection': self.get_parameter('detection_distance').value,
-                'side_stop': self.get_parameter('side_stop_distance').value,
+                'obstacle_label': 0.20,
             },
             'sensors': sensors,
         }
@@ -128,23 +117,10 @@ class SafetyGate(Node):
             return
 
         result = self.command
-        stop = self.get_parameter('stop_distance').value
-        slow = self.get_parameter('slow_distance').value
-        status = 'libre'
-
-        # Sin medición frontal vigente no se autoriza el avance: falla segura.
-        if result.linear.x > 0.0:
-            if front is None or front <= stop:
-                result.linear.x = 0.0
-                status = 'alto frontal'
-            elif front < slow:
-                result.linear.x *= (front - stop) / (slow - stop)
-                status = 'avance reducido'
-
+        # Por ahora los sensores solo observan: la navegación y la teleoperación
+        # pasan sin alteración. La decisión de evitar o detener se implementará
+        # después, cuando la ruta física y la estrategia estén validadas.
         self.publisher.publish(result)
-        if status != self.last_status:
-            self.get_logger().info(f'Seguridad: {status}')
-            self.last_status = status
 
 
 def main(args=None):
