@@ -69,14 +69,14 @@ class ArmControlPanel : public gz::gui::Plugin
 
   public: Q_INVOKABLE void SendArmToStation1()
   {
-    // Referencia tomada de la primera prueba visual frente a estación 1.
-    this->SendArmToPose(-0.13, -1.30, 0.58);
+    // Postura medida por el operador para inspeccionar la celda 1.
+    this->SendArmToPose(-1.20, -0.76, 0.30);
   }
 
   public: Q_INVOKABLE void SendArmToStation2()
   {
-    // Referencia tomada de la primera prueba visual frente a estación 2.
-    this->SendArmToPose(0.0, -1.25, 0.76);
+    // Postura medida por el operador para inspeccionar la celda 2.
+    this->SendArmToPose(-1.51, -0.36, -0.09);
   }
 
   private: void SendArmToPose(const double _turret, const double _shoulder,

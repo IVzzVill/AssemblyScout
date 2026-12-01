@@ -88,6 +88,7 @@ def generate_launch_description():
             '/assemblyscout/range/left/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
             '/assemblyscout/range/right/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
             '/assemblyscout/safety/status@std_msgs/msg/String]gz.msgs.StringMsg',
+            '/assemblyscout/mission/status@std_msgs/msg/String]gz.msgs.StringMsg',
             '/assemblyscout/arm/turret_position@std_msgs/msg/Float64]gz.msgs.Double',
             '/assemblyscout/arm/shoulder_position@std_msgs/msg/Float64]gz.msgs.Double',
             '/assemblyscout/arm/elbow_position@std_msgs/msg/Float64]gz.msgs.Double',
@@ -130,7 +131,8 @@ def generate_launch_description():
         parameters=[{
             'input_topic': '/assemblyscout/cmd_vel_raw',
             'output_topic': '/assemblyscout/cmd_vel',
-            'detection_distance': 0.65,
+            'detection_distance': 0.18,
+            'obstacle_distance': 0.09,
         }],
         output='screen',
     )
@@ -140,6 +142,28 @@ def generate_launch_description():
         executable='image_bridge',
         arguments=['/assemblyscout/base/camera/image'],
         condition=IfCondition(use_line_vision),
+        output='screen',
+    )
+
+    inspection_image_bridge = Node(
+        package='ros_gz_image',
+        executable='image_bridge',
+        arguments=['/assemblyscout/arm/camera/image'],
+        condition=IfCondition(use_autonomy),
+        output='screen',
+    )
+
+    inspection_reporter = Node(
+        package='assemblyscout_autonomy',
+        executable='inspection_reporter',
+        condition=IfCondition(use_autonomy),
+        output='screen',
+    )
+
+    report_chat = Node(
+        package='assemblyscout_autonomy',
+        executable='report_chat',
+        condition=IfCondition(use_autonomy),
         output='screen',
     )
 
@@ -153,7 +177,10 @@ def generate_launch_description():
     line_debug_view = Node(
         package='rqt_image_view',
         executable='rqt_image_view',
-        arguments=['/assemblyscout/vision/debug_image'],
+        # RQT guarda la distribución anterior de ventanas. Al limpiar esa
+        # configuración el visor arranca como una única ventana de diagnóstico
+        # y no restaura un panel vacío adicional.
+        arguments=['--clear-config', '/assemblyscout/vision/debug_image'],
         condition=IfCondition(use_line_vision),
         output='screen',
     )
@@ -207,9 +234,12 @@ def generate_launch_description():
             teleop,
             safety_gate,
             base_image_bridge,
+            inspection_image_bridge,
             line_vision,
             line_debug_view,
             mission_controller,
+            inspection_reporter,
+            report_chat,
             rviz,
             window_arranger,
         ],
@@ -248,7 +278,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'enable_arm',
-            default_value='false',
+            default_value='true',
             description='Mantiene el brazo sin órdenes durante la navegación',
         ),
         gazebo_resources,

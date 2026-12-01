@@ -3,7 +3,7 @@ import QtQuick 2.12
 Rectangle {
   id: panel
   implicitWidth: 290
-  implicitHeight: 405
+  implicitHeight: 480
   color: "#1b222b"
   radius: 8
   border.width: 1
@@ -83,6 +83,14 @@ Rectangle {
 
     Rectangle { width: parent.width; height: 1; color: "#465464" }
 
+    Rectangle {
+      visible: SafetyStatusPanel.missionAlert.length > 0
+      width: parent.width; height: visible ? 42 : 0; radius: 4
+      color: "#792b2b"
+      Text { anchors.fill: parent; anchors.margins: 7; text: SafetyStatusPanel.missionAlert
+        wrapMode: Text.WordWrap; color: "white"; font.bold: true; font.pixelSize: 12 }
+    }
+
     Text {
       text: "ESTADO DE ESTACIONES"
       color: "#edf2f7"
@@ -120,6 +128,13 @@ Rectangle {
       wrapMode: Text.WordWrap
       color: "#8fa2b4"
       font.pixelSize: 11
+    }
+
+    Rectangle {
+      width: parent.width; height: 30; radius: 4
+      color: reportMouse.pressed ? "#0c80bd" : "#286f4c"
+      Text { anchors.centerIn: parent; text: "Abrir último reporte"; color: "white"; font.bold: true; font.pixelSize: 13 }
+      MouseArea { id: reportMouse; anchors.fill: parent; onClicked: SafetyStatusPanel.OpenLatestReport() }
     }
 
 

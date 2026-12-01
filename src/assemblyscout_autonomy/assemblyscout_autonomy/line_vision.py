@@ -20,6 +20,12 @@ ROUTE_BLUE_LOW = np.array((95, 100, 55))
 ROUTE_BLUE_HIGH = np.array((130, 255, 255))
 MIN_ROUTE_AREA = 90
 MIN_STATION_BLUE_PIXELS = 350
+MIN_STATION_RED_AREA = 70
+
+STATION_RED_LOW_1 = np.array((0, 110, 65))
+STATION_RED_HIGH_1 = np.array((12, 255, 255))
+STATION_RED_LOW_2 = np.array((165, 110, 65))
+STATION_RED_HIGH_2 = np.array((179, 255, 255))
 
 # Bandas relativas dentro del ROI de piso, de la más cercana a la más lejana.
 # La cinta debe aparecer en dos de ellas para controlar la base con confianza.
@@ -34,6 +40,34 @@ def _blue_route_mask(roi):
     blue = cv2.morphologyEx(blue, cv2.MORPH_OPEN, kernel)
     blue = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, kernel, iterations=2)
     return hsv, blue
+
+
+def _station_red_mask(roi):
+    """Segmenta una barra roja de estación sin confundirla con la ruta azul."""
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    lower_red = cv2.inRange(hsv, STATION_RED_LOW_1, STATION_RED_HIGH_1)
+    upper_red = cv2.inRange(hsv, STATION_RED_LOW_2, STATION_RED_HIGH_2)
+    red = cv2.bitwise_or(lower_red, upper_red)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    return cv2.morphologyEx(red, cv2.MORPH_CLOSE, kernel, iterations=2)
+
+
+def _has_station_red(mask):
+    """Activa una estación sólo cuando la barra ya llegó a la franja cercana.
+
+    Ver una barra roja a distancia es normal: todavía falta recorrer cinta azul.
+    La misma franja inferior que guía al chasis es la que autoriza el conteo de
+    estación, de modo que el evento ocurre sólo al llegar a ella.
+    """
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    near_top = int(mask.shape[0] * TRACK_BANDS[0][0])
+    for label in range(1, count):
+        if stats[label, cv2.CC_STAT_AREA] < MIN_STATION_RED_AREA:
+            continue
+        component = labels == label
+        if np.count_nonzero(component[near_top:, :]) >= MIN_STATION_RED_AREA:
+            return True
+    return False
 
 
 def _select_route_component(mask):
@@ -90,6 +124,8 @@ def analyze_frame(frame, return_debug=False):
     roi_bottom = int(height * 0.92)
     roi = frame[roi_top:roi_bottom, :]
     _hsv, blue = _blue_route_mask(roi)
+    red = _station_red_mask(roi)
+    station_red = _has_station_red(red)
     route = _select_route_component(blue)
 
     centers = []
@@ -141,9 +177,10 @@ def analyze_frame(frame, return_debug=False):
         'angulo_linea': round(float(heading), 4) if heading is not None else None,
         'confianza_ruta': round(float(confidence), 3),
         'franja_cercana': closest_band,
-        # Las barras rojas de estación son decorativas durante esta fase: la
-        # misión completa el circuito sin detenerse ni reaccionar a ellas.
+        # Compatibilidad temporal con consumidores anteriores; la marca útil
+        # para la parada es la barra roja.
         'marca_estacion_azul': False,
+        'marca_estacion_roja': station_red,
     }
     if not return_debug:
         return reading
@@ -153,9 +190,13 @@ def analyze_frame(frame, return_debug=False):
     # amarillo=los tres centros que alimentan al controlador.
     debug = np.zeros_like(frame)
     debug[roi_top:roi_bottom, :] = (55, 55, 55)
+    debug_roi = debug[roi_top:roi_bottom, :]
     if route is not None:
-        debug_roi = debug[roi_top:roi_bottom, :]
         debug_roi[route > 0] = (0, 255, 0)
+    if cv2.countNonZero(red):
+        # Naranja tenue: la barra está visible pero sigue lejos. Rojo vivo:
+        # ya cruzó la franja cercana y el controlador debe iniciar el conteo.
+        debug_roi[red > 0] = (0, 0, 255) if station_red else (0, 105, 180)
     cv2.rectangle(debug, (0, roi_top), (width - 1, roi_bottom - 1), (255, 0, 0), 3)
     for top, bottom in TRACK_BANDS:
         y = roi_top + int((top + bottom) * roi.shape[0] / 2.0)
@@ -170,6 +211,10 @@ def analyze_frame(frame, return_debug=False):
     values = f"offset={offset if offset is not None else '---'} curva={heading if heading is not None else '---'} conf={confidence:.2f}"
     cv2.putText(debug, values, (15, 68), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
                 (255, 255, 255), 2, cv2.LINE_AA)
+    if station_red:
+        cv2.putText(debug, 'ESTACION ROJA: CONTEO ACTIVO', (15, 101),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2,
+                    cv2.LINE_AA)
     return reading, debug
 
 

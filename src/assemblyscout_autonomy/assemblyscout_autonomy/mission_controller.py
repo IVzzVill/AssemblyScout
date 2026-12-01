@@ -14,14 +14,28 @@ from std_msgs.msg import Float64, String
 from .route import MISSION_ROUTE, wrap_angle
 
 
+def escape_turn_direction(front, left, right, fallback=1.0):
+    """Elige el giro que aumenta antes el espacio libre alrededor de la base."""
+    if left is not None and right is not None:
+        if left == right:
+            return fallback
+        return 1.0 if left > right else -1.0
+    if left is not None:
+        return -1.0
+    if right is not None:
+        return 1.0
+    return fallback
+
+
 class MissionController(Node):
     """Sigue los puntos de la ruta y mantiene la base detenida al inspeccionar."""
 
     ARM_POSES = {
         'reposo': (0.0, 0.0, 0.0),
-        # Celda 1 queda ligeramente a la izquierda y al frente del chasis.
-        'estacion_1': (0.30, -1.30, 0.58),
-        'estacion_2': (0.0, -1.25, 0.76),
+        # Posturas medidas por el operador desde el panel de Gazebo para que
+        # la Yuji mire cada celda de inspección.
+        'estacion_1': (-1.20, -0.76, 0.30),
+        'estacion_2': (-1.51, -0.36, -0.09),
     }
 
     def __init__(self):
@@ -40,7 +54,7 @@ class MissionController(Node):
         self.declare_parameter('line_follow_gain', 1.55)
         self.declare_parameter('line_follow_heading_gain', 0.85)
         self.declare_parameter('line_follow_derivative_gain', 0.10)
-        self.declare_parameter('line_follow_speed_mps', 0.065)
+        self.declare_parameter('line_follow_speed_mps', 0.085)
         self.declare_parameter('line_follow_max_angular_radps', 0.75)
         self.declare_parameter('line_follow_deadband', 0.035)
         self.declare_parameter('line_lost_stop_sec', 0.70)
@@ -49,6 +63,20 @@ class MissionController(Node):
         self.declare_parameter('line_search_switch_sec', 3.0)
         self.declare_parameter('blue_marker_stop_distance_m', 0.22)
         self.declare_parameter('line_station_min_progress_m', 0.25)
+        self.declare_parameter('red_station_delay_sec', 5.0)
+        self.declare_parameter('red_station_2_delay_sec', 3.0)
+        self.declare_parameter('station_inspection_sec', 7.0)
+        # Obstáculos reales: 9 cm o menos. Lecturas laterales de 0.10-0.11 m
+        # no bloquean la trayectoria del chasis.
+        self.declare_parameter('obstacle_stop_distance_m', 0.09)
+        self.declare_parameter('obstacle_clear_distance_m', 0.115)
+        self.declare_parameter('obstacle_escape_angular_radps', 0.55)
+        self.declare_parameter('front_block_timeout_sec', 8.0)
+        self.declare_parameter('obstacle_retreat_speed_mps', 0.045)
+        self.declare_parameter('obstacle_retreat_sec', 0.80)
+        self.declare_parameter('obstacle_max_turn_rad', 0.78)
+        self.declare_parameter('obstacle_probe_speed_mps', 0.045)
+        self.declare_parameter('obstacle_probe_sec', 0.70)
 
         self.command_publisher = self.create_publisher(
             Twist, self.get_parameter('cmd_vel_topic').value, 10)
@@ -81,6 +109,15 @@ class MissionController(Node):
         self.line_search_started = None
         self.black_route_visible = False
         self.blue_station_marker = False
+        self.red_station_marker = False
+        # Pulso persistente entre dos ciclos de control: la cámara puede pasar
+        # de rojo a azul antes del siguiente temporizador, pero una barra que
+        # ya cruzó la franja cercana debe iniciar el conteo una sola vez.
+        self.red_station_event = False
+        self.station_stop_due = None
+        self.station_inspection_due = None
+        self.completed_station_count = 0
+        self.active_inspection_station = None
         self.vision_time = None
         self.line_seen_time = None
         self.range_times = {'front': None, 'left': None, 'right': None}
@@ -101,6 +138,15 @@ class MissionController(Node):
         self.inspection_until_ns = None
         self.arm_settle_until_ns = None
         self.avoid_target_yaw = None
+        self.obstacle_started = None
+        self.obstacle_turn_direction = 1.0
+        self.obstacle_reference_yaw = None
+        self.obstacle_target_yaw = None
+        self.obstacle_checked_opposite_side = False
+        self.obstacle_probe_until = None
+        self.obstacle_retreat_until = None
+        self.obstacle_probe_used = False
+        self.obstacle_alert = None
         self.last_status = None
         self.publish_arm_pose('reposo')
 
@@ -128,6 +174,10 @@ class MissionController(Node):
             reading = json.loads(message.data)
             self.black_route_visible = bool(reading.get('ruta_negra'))
             self.blue_station_marker = bool(reading.get('marca_estacion_azul'))
+            previous_red_marker = self.red_station_marker
+            self.red_station_marker = bool(reading.get('marca_estacion_roja'))
+            if self.red_station_marker and not previous_red_marker:
+                self.red_station_event = True
             self.line_confidence = float(reading.get('confianza_ruta', 0.0))
             band = reading.get('franja_cercana')
             self.line_closest_band = int(band) if band is not None else None
@@ -219,7 +269,11 @@ class MissionController(Node):
             0.55 * distance,
         )
         deadband = self.get_parameter('line_follow_deadband').value
+        # Mientras haya obstáculo, avoid_obstacle tiene prioridad y no se
+        # llega a esta función. Aquí todos los sensores ya están libres, por
+        # lo que la base puede volver a centrar la cinta con normalidad.
         lateral = 0.0 if abs(offset) <= deadband else offset
+        recovery_scale = 1.0
         # Sobre un tramo, casi todo el movimiento es recto. Sólo corrige lo
         # necesario para devolver el centro de la cinta al centro de imagen.
         # Si sólo aparece cinta lejana, primero se orienta hacia ella. Así no
@@ -230,7 +284,7 @@ class MissionController(Node):
         # lejos en la imagen.
         curve_scale = max(0.38, 1.0 - 0.60 * min(1.0, abs(heading)))
         command.linear.x = (base_speed * max(0.55, confidence) *
-                            approach_scale * curve_scale)
+                            approach_scale * curve_scale * recovery_scale)
         # El giro se decide con la cinta de la franja más cercana al chasis.
         # El ángulo de las franjas lejanas sirve para bajar velocidad, pero no
         # se suma al giro: en un arco puede apuntar al lado contrario y
@@ -258,12 +312,141 @@ class MissionController(Node):
     def publish_stop(self):
         self.command_publisher.publish(Twist())
 
+    def obstacle_distances(self):
+        return {name: self.fresh_range(name) for name in self.ranges}
+
+    def obstacle_present(self, distances):
+        threshold = self.get_parameter('obstacle_stop_distance_m').value
+        return any(distance is not None and distance <= threshold
+                   for distance in distances.values())
+
+    def obstacle_clear(self, distances):
+        # La reincorporación al centro sólo ocurre cuando ningún sensor
+        # considera ya un obstáculo con el umbral operativo de 9 cm.
+        return not self.obstacle_present(distances)
+
+    def avoid_obstacle(self):
+        """Escanea dos ángulos acotados; nunca completa una vuelta entera."""
+        distances = self.obstacle_distances()
+        now = time.monotonic()
+        if self.obstacle_started is None:
+            self.obstacle_started = now
+            self.obstacle_reference_yaw = self.yaw
+            self.obstacle_turn_direction = escape_turn_direction(
+                distances['front'], distances['left'], distances['right'],
+                self.last_line_direction)
+            max_turn = self.get_parameter('obstacle_max_turn_rad').value
+            self.obstacle_target_yaw = wrap_angle(
+                self.obstacle_reference_yaw + self.obstacle_turn_direction * max_turn)
+            self.obstacle_checked_opposite_side = False
+            self.obstacle_probe_until = None
+            self.obstacle_probe_used = False
+            lateral_clear = any(
+                distance is None or distance >= self.get_parameter(
+                    'obstacle_clear_distance_m').value
+                for distance in (distances['left'], distances['right']))
+            front_blocked = (distances['front'] is not None and
+                             distances['front'] <= self.get_parameter(
+                                 'obstacle_stop_distance_m').value)
+            # Si hay costado libre, primero retrocede 3-4 cm. Eso libera el
+            # borde de la caja y permite que el giro corto no se quede mirando
+            # permanentemente al obstáculo.
+            self.obstacle_retreat_until = (
+                now + self.get_parameter('obstacle_retreat_sec').value
+                if front_blocked and lateral_clear else None)
+            self.obstacle_alert = 'Evitando obstáculo: buscando ruta libre.'
+
+        if self.obstacle_retreat_until is not None:
+            if now < self.obstacle_retreat_until:
+                command = Twist()
+                command.linear.x = -self.get_parameter('obstacle_retreat_speed_mps').value
+                self.command_publisher.publish(command)
+                self.phase = 'liberando_espacio'
+                return True
+            self.obstacle_retreat_until = None
+
+        # Sólo se libera tras recuperar espacio y una cinta válida. Así no
+        # vuelve a avanzar simplemente porque el sensor dejó de mirar la caja.
+        if self.obstacle_clear(distances) and self.fresh_line_observation() is not None:
+            self.obstacle_started = None
+            self.obstacle_reference_yaw = None
+            self.obstacle_target_yaw = None
+            self.obstacle_probe_until = None
+            self.obstacle_retreat_until = None
+            self.obstacle_alert = None
+            self.phase = 'recuperando_ruta'
+            return False
+
+        front_is_clear = (distances['front'] is None or
+                          distances['front'] >= self.get_parameter(
+                              'obstacle_clear_distance_m').value)
+        if self.obstacle_probe_until is not None:
+            if now < self.obstacle_probe_until and front_is_clear:
+                command = Twist()
+                command.linear.x = self.get_parameter('obstacle_probe_speed_mps').value
+                self.command_publisher.publish(command)
+                self.phase = 'probando_paso_libre'
+                return True
+            self.obstacle_probe_until = None
+
+        yaw_error = wrap_angle(self.obstacle_target_yaw - self.yaw)
+        if abs(yaw_error) <= self.get_parameter('yaw_tolerance_rad').value:
+            # Tras el primer ángulo se permite un avance de prueba de 3 cm.
+            # Si no reaparece cinta, se revisa sólo el ángulo opuesto.
+            if front_is_clear and not self.obstacle_probe_used:
+                self.obstacle_probe_used = True
+                self.obstacle_probe_until = now + self.get_parameter('obstacle_probe_sec').value
+                return True
+            if not self.obstacle_checked_opposite_side:
+                self.obstacle_checked_opposite_side = True
+                max_turn = self.get_parameter('obstacle_max_turn_rad').value
+                self.obstacle_target_yaw = wrap_angle(
+                    self.obstacle_reference_yaw - self.obstacle_turn_direction * max_turn)
+            else:
+                # No se abandona la misión si hay laterales libres. Se inicia
+                # otro desvío corto desde la postura alcanzada, alternando el
+                # primer lado de búsqueda. Cada ciclo añade una pequeña
+                # retirada y evita tanto vueltas completas como rendirse.
+                self.obstacle_started = now
+                self.obstacle_reference_yaw = self.yaw
+                self.obstacle_turn_direction *= -1.0
+                max_turn = self.get_parameter('obstacle_max_turn_rad').value
+                self.obstacle_target_yaw = wrap_angle(
+                    self.obstacle_reference_yaw + self.obstacle_turn_direction * max_turn)
+                self.obstacle_checked_opposite_side = False
+                self.obstacle_probe_used = False
+                lateral_clear = any(
+                    distance is None or distance >= self.get_parameter(
+                        'obstacle_clear_distance_m').value
+                    for distance in (distances['left'], distances['right']))
+                front_blocked = (distances['front'] is not None and
+                                 distances['front'] <= self.get_parameter(
+                                     'obstacle_stop_distance_m').value)
+                self.obstacle_retreat_until = (
+                    now + self.get_parameter('obstacle_retreat_sec').value
+                    if front_blocked and lateral_clear else None)
+                self.obstacle_alert = 'Obstáculo persistente: reintentando desvío.'
+                return True
+
+        command = Twist()
+        angular = self.get_parameter('obstacle_escape_angular_radps').value
+        command.angular.z = angular if yaw_error >= 0.0 else -angular
+        self.command_publisher.publish(command)
+        self.phase = 'evitando_obstaculo'
+        return True
+
     def publish_status(self, waypoint=None):
+        pending_seconds = None
+        if self.station_stop_due is not None:
+            pending_seconds = max(0.0, self.station_stop_due - time.monotonic())
         payload = {
             'phase': self.phase,
             'waypoint_index': self.waypoint_index,
             'waypoint': waypoint.name if waypoint else None,
-            'inspection_station': waypoint.inspection_station if waypoint else None,
+            'inspection_station': (
+                waypoint.inspection_station if waypoint else self.active_inspection_station),
+            'detencion_en_sec': round(pending_seconds, 1) if pending_seconds is not None else None,
+            'alerta_obstaculo': self.obstacle_alert,
         }
         serialized = json.dumps(payload, sort_keys=True)
         if serialized != self.last_status:
@@ -324,6 +507,59 @@ class MissionController(Node):
             self.publish_status()
             return
 
+        # Durante una inspección o la cuenta de estación la base mantiene su
+        # comportamiento programado. En los demás tramos la evasión tiene
+        # prioridad sobre el seguimiento de cinta.
+        protected_phases = {'inspeccion_estacion', 'inspeccion',
+                            'calibrando_estacion_1', 'regreso_ruta'}
+        if self.phase not in protected_phases:
+            distances = self.obstacle_distances()
+            if self.obstacle_started is not None or self.obstacle_present(distances):
+                self.avoid_obstacle()
+                self.publish_status()
+                return
+
+        if self.phase == 'inspeccion_estacion':
+            self.publish_stop()
+            self.publish_arm_pose(f'estacion_{self.active_inspection_station}')
+            if time.monotonic() >= self.station_inspection_due:
+                self.completed_station_count = max(
+                    self.completed_station_count, self.active_inspection_station or 0)
+                self.station_inspection_due = None
+                self.phase = 'ruta'
+                self.get_logger().info(
+                    f'Inspección de celda {self.active_inspection_station} completada; '
+                    'se reanuda la ruta.')
+                self.publish_status()
+                return
+            self.publish_status()
+            return
+
+        if self.station_stop_due is not None:
+            if time.monotonic() >= self.station_stop_due:
+                self.station_stop_due = None
+                inspection_time = self.get_parameter('station_inspection_sec').value
+                self.station_inspection_due = time.monotonic() + inspection_time
+                self.phase = 'inspeccion_estacion'
+                self.publish_stop()
+                self.publish_arm_pose(f'estacion_{self.active_inspection_station}')
+                self.get_logger().info(
+                    f'Brazo en postura de inspección para celda '
+                    f'{self.active_inspection_station}; captura durante '
+                    f'{inspection_time:.1f} segundos.')
+                self.publish_status()
+                return
+            # Durante el conteo la base sigue la misma cinta azul. No se
+            # detiene al ver rojo: se detiene cinco segundos después.
+            if self.follow_black_line(1.0):
+                self.phase = 'conteo_estacion'
+                self.publish_status()
+                return
+            self.publish_stop()
+            self.phase = 'conteo_sin_ruta'
+            self.publish_status()
+            return
+
         if self.phase == 'inspeccion':
             self.publish_arm_pose(f"estacion_{MISSION_ROUTE[self.waypoint_index].inspection_station}")
             self.publish_stop()
@@ -369,6 +605,21 @@ class MissionController(Node):
         # Mientras se ajusta navegación, la cinta negra es la única autoridad:
         # no salta a estaciones, puntos geométricos ni acciones del brazo.
         if self.get_parameter('line_follow_only').value:
+            if self.red_station_marker or self.red_station_event:
+                self.red_station_event = False
+                # La primera barra roja corresponde a celda 1 y la segunda a
+                # celda 2. Después se conserva la última postura disponible.
+                self.active_inspection_station = min(
+                    self.completed_station_count + 1, 2)
+                delay = self.get_parameter(
+                    'red_station_2_delay_sec' if self.active_inspection_station == 2
+                    else 'red_station_delay_sec').value
+                self.station_stop_due = time.monotonic() + delay
+                self.phase = 'conteo_estacion'
+                self.get_logger().info(
+                    f'Barra roja detectada: parada total en {delay:.1f} segundos.')
+                self.publish_status()
+                return
             if self.follow_black_line(1.0):
                 self.phase = 'siguiendo_cinta'
                 self.publish_status()

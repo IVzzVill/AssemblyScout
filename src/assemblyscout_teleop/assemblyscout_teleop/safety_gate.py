@@ -18,7 +18,8 @@ class SafetyGate(Node):
         super().__init__('safety_gate')
         self.declare_parameter('input_topic', '/assemblyscout/cmd_vel_raw')
         self.declare_parameter('output_topic', '/assemblyscout/cmd_vel')
-        self.declare_parameter('detection_distance', 0.65)
+        self.declare_parameter('detection_distance', 0.18)
+        self.declare_parameter('obstacle_distance', 0.09)
         self.declare_parameter('sensor_timeout_sec', 0.50)
         self.declare_parameter('command_timeout_sec', 0.50)
 
@@ -66,7 +67,7 @@ class SafetyGate(Node):
         """Clasifica una lectura sin depender de la orden de movimiento."""
         if distance is None:
             return 'unknown'
-        if distance <= 0.20:
+        if distance <= self.get_parameter('obstacle_distance').value:
             return 'blocked'
         if distance <= self.get_parameter('detection_distance').value:
             return 'caution'
@@ -93,7 +94,7 @@ class SafetyGate(Node):
             'source': 'laser_scan',
             'thresholds_m': {
                 'detection': self.get_parameter('detection_distance').value,
-                'obstacle_label': 0.20,
+                'obstacle_label': self.get_parameter('obstacle_distance').value,
             },
             'sensors': sensors,
         }

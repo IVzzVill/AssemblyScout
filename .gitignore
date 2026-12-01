@@ -12,3 +12,6 @@ __pycache__/
 *~
 *.swp
 .DS_Store
+
+# Reportes e imágenes generados durante la simulación
+reports/

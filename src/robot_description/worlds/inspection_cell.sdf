@@ -40,7 +40,7 @@
         <gz-gui>
           <title>Proximidad y estaciones</title>
           <property key="width" type="double">290</property>
-          <property key="height" type="double">405</property>
+          <property key="height" type="double">480</property>
           <property key="state" type="string">floating</property>
           <anchors target="3D View">
             <line own="right" target="right"/>
@@ -48,12 +48,13 @@
           </anchors>
         </gz-gui>
         <topic>/assemblyscout/safety/status</topic>
+        <mission_topic>/assemblyscout/mission/status</mission_topic>
       </plugin>
       <plugin filename="ArmControlPanel" name="Arm control">
         <gz-gui>
           <title>Brazo y cámara</title>
           <property key="width" type="double">290</property>
-          <property key="height" type="double">380</property>
+          <property key="height" type="double">500</property>
           <property key="state" type="string">floating</property>
           <anchors target="3D View">
             <line own="left" target="left"/>
@@ -143,11 +144,11 @@
          y las variantes se reemplazan desde el panel, sin superponerse. -->
     <model name="inspection_station_1_piece"><static>true</static><pose>1.20 0.55 0.240 0 0 0</pose><link name="link">
       <collision name="inspection_collision"><pose>0 0 0.0085 0 0 0</pose><geometry><box><size>0.115172 0.099872 0.017</size></box></geometry></collision>
-      <visual name="inspection_visual"><pose>0.007586 0 0.0075 0 0 0</pose><geometry><mesh><uri>model://robot_description/meshes/inspection/versions/DiscoCorrectoC1.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry><material><ambient>0.52 0.56 0.60 1</ambient><diffuse>0.52 0.56 0.60 1</diffuse></material></visual>
+      <visual name="inspection_visual"><pose>0.007586 0 0.0075 0 0 0</pose><geometry><mesh><uri>model://robot_description/meshes/inspection/versions/DiscoCorrectoC1.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry><material><ambient>0.05 0.45 0.12 1</ambient><diffuse>0.08 0.75 0.20 1</diffuse></material></visual>
     </link></model>
     <model name="inspection_station_2_piece"><static>true</static><pose>2.20 -0.55 0.240 0 0 0</pose><link name="link">
       <collision name="inspection_collision"><pose>0 0 0.0135 0 0 0</pose><geometry><box><size>0.134743 0.099872 0.027</size></box></geometry></collision>
-      <visual name="inspection_visual"><pose>0.0173715 0 0.0125 0 0 0</pose><geometry><mesh><uri>model://robot_description/meshes/inspection/versions/DiscoCorrectoC2.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry><material><ambient>0.52 0.56 0.60 1</ambient><diffuse>0.52 0.56 0.60 1</diffuse></material></visual>
+      <visual name="inspection_visual"><pose>0.0173715 0 0.0125 0 0 0</pose><geometry><mesh><uri>model://robot_description/meshes/inspection/versions/DiscoCorrectoC2.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry><material><ambient>0.05 0.45 0.12 1</ambient><diffuse>0.08 0.75 0.20 1</diffuse></material></visual>
     </link></model>
 
     <!-- Banda decorativa en Z. Los tramos rectos llegan a las caras laterales

@@ -1,5 +1,6 @@
 from math import pi
 
+from assemblyscout_autonomy.mission_controller import escape_turn_direction
 from assemblyscout_autonomy.route import MISSION_ROUTE, wrap_angle
 
 
@@ -17,3 +18,9 @@ def test_inspection_stops_keep_route_orientation_for_the_right_turn():
 
 def test_wrap_angle_handles_turn_at_pi_boundary():
     assert wrap_angle(3.0 * pi) == -pi
+
+
+def test_escape_turn_prefers_the_side_with_more_space():
+    assert escape_turn_direction(0.05, 0.04, 0.20) == -1.0
+    assert escape_turn_direction(0.05, 0.20, 0.04) == 1.0
+    assert escape_turn_direction(0.05, 0.10, 0.10, -1.0) == -1.0

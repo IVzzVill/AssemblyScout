@@ -20,6 +20,8 @@ setup(
         'console_scripts': [
             'mission_controller = assemblyscout_autonomy.mission_controller:main',
             'line_vision = assemblyscout_autonomy.line_vision:main',
+            'inspection_reporter = assemblyscout_autonomy.inspection_reporter:main',
+            'report_chat = assemblyscout_autonomy.report_chat:main',
         ],
     },
 )

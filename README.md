@@ -1,148 +1,129 @@
 # AssemblyScout
 
-**Plataforma móvil para inspección visual multivista en una celda de ensamble.**
+**Plataforma móvil para inspección visual multivista de ensambles automotrices.**
 
-AssemblyScout desarrolla una base móvil con brazo posicionador para acercar una
-cámara a puntos de inspección. La simulación actual representa una celda de
-prueba con dos estaciones, una banda estática que las conecta y sensores de
-proximidad para validar la circulación antes de llevar el diseño al robot
-físico.
+AssemblyScout combina una base diferencial, una cámara de navegación, un brazo
+posicionador con cámara de inspección, sensores de proximidad y análisis local
+de resultados. El proyecto cuenta con una simulación de extremo a extremo
+concluida en ROS 2 Jazzy y Gazebo Harmonic. La integración física continúa como
+la siguiente etapa del proyecto.
 
-## Objetivo del proyecto
+## Simulación concluida
 
-El objetivo es que el robot se desplace entre estaciones, se detenga de forma
-segura, coloque la cámara de detalle en vistas definidas y conserve la
-evidencia de la inspección. La primera pieza de trabajo es un conjunto de freno
-impreso en 3D; sus modelos CAD definitivos sustituirán los elementos temporales
-actuales de la simulación.
+La simulación completa valida este flujo:
 
-La inspección evaluará solamente aspectos exteriores visibles: presencia,
-posición y orientación aparente de los componentes. Los resultados previstos
-son:
+1. La cámara baja del chasis detecta la cinta azul y guía la base por rectas y
+   curvas graduales a `0.085 m/s`.
+2. Las barras rojas activan una cuenta de llegada: cinco segundos para la
+   celda 1 y tres para la celda 2.
+3. La base se detiene, el brazo adopta la postura de inspección y la cámara
+   Yuji captura cada celda durante siete segundos.
+4. Cada pieza se clasifica de forma determinista por color: verde correcta,
+   naranja error leve y rojo oscuro error crítico.
+5. Se genera un reporte con fecha, imágenes, resultados estructurados y una
+   conclusión local de Qwen cuando Ollama está disponible.
+6. El chat local carga todo el historial de reportes y responde consultas sin
+   pedir identificadores al operador.
+7. Los sensores frontal, izquierdo y derecho evitan cajas de prueba: el robot
+   rodea obstáculos reales sin perder la cinta y sólo vuelve a centrarse cuando
+   los tres sensores están libres.
 
-- **Conforme en los puntos inspeccionados**
-- **Anomalía detectada**
-- **Inspección inconclusa**
+## Capacidades de la simulación
 
-Una zona oculta o una imagen insuficiente no prueba ni ausencia ni
-conformidad. El proyecto no pretende verificar propiedades internas, fuerza,
-torque o continuidad eléctrica.
+- Modelo diferencial de AssemblyScout con URDF, Gazebo Harmonic y RViz.
+- Brazo con torreta, hombro y codo; panel de control manual y posturas de
+  inspección para las dos estaciones.
+- Cámara Logitech C920 virtual para navegación y cámara Yuji 14684 virtual
+  para inspección.
+- Dos estaciones con variantes de pieza Correcta, Error 1 y Error 2 que se
+  cambian desde Gazebo.
+- Panel de proximidad con lecturas reales de los tres lidar y botón para añadir
+  cajas físicas de prueba.
+- Evasión activa: un objeto cuenta como obstáculo sólo a `0.09 m` o menos. La
+  base se retira brevemente, explora ambos lados mediante giros cortos y
+  reintenta el desvío mientras exista espacio lateral.
+- Imagen de depuración de visión para observar cinta detectada, orientación,
+  desplazamiento y confianza.
+- Reportes almacenados en `~/assemblyscout_ws/reports/`. Cada carpeta contiene
+  `celda_1.png`, `celda_2.png`, `resultado.json` y `reporte.html`; `ultimo/`
+  apunta al más reciente.
+- Ventana **Consulta de reportes** para preguntas como “¿Qué falló en la última
+  inspección?” o “¿Cuántas fallas críticas hay?”.
 
-## Estado actual
-
-### Implementado y probado en simulación
-
-- Base móvil diferencial con dos ruedas, URDF, RViz y Gazebo Harmonic.
-- Teleoperación PS4 para avance, retroceso y giro.
-- Brazo dinámico con torreta, hombro y codo, conservando su postura inicial y
-  respuesta física al movimiento de la base. El panel independiente permite
-  regresar a reposo y usar las posturas iniciales de Estación 1 y Estación 2.
-- Dos cámaras virtuales activas: Logitech C920 en el chasis para observar el
-  entorno y Yuju 14684 en el brazo como cámara de detalle.
-- Celda de inspección con dos estaciones elevadas, marcas de ruta y una banda
-  estática en forma de Z que conecta las estaciones sin cubrir las superficies
-  de inspección.
-- Piezas STL centradas en cada estación, con variantes **Correcta**, **Error 1**
-  y **Error 2** que se seleccionan desde el panel de Gazebo.
-- Tres sensores láser simulados: frontal, izquierdo y derecho.
-- Panel de proximidad en Gazebo que muestra por sensor una distancia real,
-  estado libre/cerca/obstáculo y permite insertar cajas de prueba.
-- Monitor de proximidad: muestra las lecturas frontales y laterales sin alterar
-  por ahora la teleoperación ni el seguimiento automático. La estrategia de
-  evitar o detener ante obstáculos se añadirá tras validar la ruta física.
-- Comunicación entre ROS 2, Gazebo, el control y RViz. Cada lanzamiento inicia
-  desde el mundo base, sin conservar obstáculos ni posiciones de una sesión
-  anterior.
-- Navegación automática opcional en simulación: la cámara baja del chasis
-  detecta exclusivamente la cinta azul, centra la base y reduce la velocidad
-  en curvas. La ruta usa rectas y arcos graduales para mantener la cinta dentro
-  del campo de visión. Las sombras y las marcas rojas de estación no cuentan
-  como ruta. La velocidad de referencia actual es 0.065 m/s.
-- Imagen de depuración de visión: muestra la zona del piso analizada, la cinta
-  aceptada y los centros que alimentan al controlador.
-
-La vista de inspección prevista es una por estación. Las posturas actuales son
-aproximaciones de simulación y se validarán con el asesor y el montaje físico.
-
-### Integración física comprobada
-
-- Comunicación estable entre la Raspberry Pi 5 y el ESP32 por USB serial.
-- Control manual de la base con mando PS4, motores Cytron y paro por watchdog
-  del ESP32 cuando dejan de llegar órdenes.
-- Encoders de ambas ruedas y odometría física publicada en `/physical/odom`.
-  La prueba de 40 cm dio una distancia estimada de 44.9 cm; la calibración se
-  ajustará con recorridos más largos.
-- Cámara Logitech C920 para navegación y cámara Yuji para inspección, ambas a
-  15 fps y disponibles desde el visor web de ROS.
-- Dos VL53L0X funcionales: frontal y derecho. El tercer sensor queda pendiente
-  de sustitución o reparación.
-
-El launch físico vive en el paquete `assemblyscout_physical`; no inicia Gazebo,
-RViz, autonomía ni el brazo.
-
-### Pendiente
-
-- Habilitar la parada del recorrido al detectar cada marca roja de estación.
-- Mover el brazo sólo después de detener la base y validar las posturas de
-  inspección de Estación 1 y Estación 2.
-- Guardar una captura por estación con fecha y analizar si la pieza está
-  conforme o presenta una anomalía visible.
-- Sustituir o reparar el tercer VL53L0X y validar los tres sensores juntos.
-- Identificar e integrar la IMU física.
-- Conectar y probar los tres MG995 con alimentación independiente.
-- Adaptar la navegación autónoma a la odometría y sensores físicos.
-
-## Arquitectura de comunicación actual via teleop
-
-```text
-Control PS4
-   │  /joy
-   ▼
-ps4_teleop
-   │  /assemblyscout/cmd_vel_raw
-   ▼
-safety_gate ◄── sensores láser frontal, izquierdo y derecho
-   │  /assemblyscout/cmd_vel
-   ▼
-ros_gz_bridge
-   ▼
-Gazebo: control diferencial, odometría y estados articulares
-   │
-   ├── /odom, /joint_states, /tf ──► RViz
-   └── /assemblyscout/safety/status ──► Panel Proximidad de Gazebo
-```
-
-El nodo `safety_gate` es el único que entrega velocidad al control diferencial.
-Conserva el paro por ausencia de una orden reciente y publica el estado de los
-sensores, sin modificar todavía la velocidad por proximidad.
-
-## Ejecución
-
-Desde la raíz del workspace:
+## Ejecución de simulación
 
 ```bash
 cd ~/assemblyscout_ws
+unset AMENT_PREFIX_PATH
+unset COLCON_PREFIX_PATH
+unset CMAKE_PREFIX_PATH
 source /opt/ros/jazzy/setup.bash
-source install/setup.bash
-ros2 launch robot_description gazebo.launch.py
+colcon build --packages-select robot_description assemblyscout_autonomy assemblyscout_teleop --symlink-install
+source ~/assemblyscout_ws/install/setup.bash
+ros2 launch robot_description gazebo.launch.py use_joystick:=false use_rviz:=false arrange_windows:=false use_autonomy:=true enable_arm:=true
 ```
 
-El lanzamiento abre Gazebo, RViz y la teleoperación con PS4. Para iniciar sin
-RViz o sin acomodar las ventanas:
+Para probar evasión, usa **Añadir caja** en el panel de proximidad y colócala
+frente a la base dejando un lateral libre. El robot debe retirar la base,
+probar un desvío y volver a seguir la cinta sin hacer una vuelta completa.
+
+## Agente local de reportes (Ollama + Qwen)
+
+El análisis en lenguaje natural y la ventana **Consulta de reportes** usan el
+modelo local `qwen3-vl:2b-instruct` mediante Ollama. No requiere una API ni
+conexión a la nube: se ejecuta en el mismo equipo que la simulación.
+
+Instálalo una sola vez antes de iniciar la simulación:
 
 ```bash
-ros2 launch robot_description gazebo.launch.py use_rviz:=false arrange_windows:=false
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen3-vl:2b-instruct
+ollama serve
 ```
 
-Para demostrar el seguimiento automático de la cinta azul sin mezclar órdenes del mando PS4:
+Deja `ollama serve` abierto en una terminal. En otra, ejecuta el launch de la
+simulación mostrado arriba. El launch abre también **Consulta de reportes**.
+Ahí puedes escribir una pregunta y presionar **Preguntar** (o `Enter`) para
+consultar automáticamente todo el historial guardado, sin elegir un ID.
 
-```bash
-ros2 launch robot_description gazebo.launch.py use_joystick:=false use_autonomy:=true
+Durante cada recorrido, el agente recibe las dos capturas de inspección y el
+resultado determinista de color. Genera una conclusión de Qwen dentro del
+reporte HTML y en `resultado.json`. Después, el chat usa esos mismos reportes
+para responder preguntas sobre fallas, criticidad, tendencias e inspecciones
+anteriores. La clasificación oficial continúa siendo la determinista: Qwen la
+explica, pero no la modifica.
+
+Si Ollama o el modelo no están disponibles, la simulación, las capturas y los
+reportes continúan funcionando; sólo se indica que la conclusión de Qwen no
+está disponible y el chat no podrá generar respuestas del agente.
+
+## Arquitectura de simulación
+
+```text
+Cámara de navegación ─► line_vision ─► mission_controller ─► cmd_vel_raw
+                                                      │
+Lidar frontal / izquierdo / derecho ─────────────────┤
+                                                      ▼
+                                               safety_gate
+                                                      │
+                                                      ▼
+                                                 Gazebo /cmd_vel
+
+Cámara Yuji ─► inspection_reporter ─► reports/ ─► report_chat
 ```
 
-### Robot físico
+La clasificación de la simulación usa colores para que el resultado sea
+repetible. Qwen complementa el reporte con una conclusión en lenguaje natural,
+pero no sustituye la clasificación registrada.
 
-En la Raspberry Pi, con el ESP32, las dos cámaras y el mando conectados:
+## Integración física: siguiente etapa
+
+La parte física ya cuenta con comunicación Raspberry Pi 5–ESP32, mando PS4,
+motores Cytron, encoders, odometría y cámaras. Aún falta trasladar y validar la
+autonomía completa en el robot real: tercer sensor de proximidad, IMU, brazo
+MG995, visión sobre piezas físicas y calibración de movimiento.
+
+El launch físico se mantiene separado y no inicia Gazebo:
 
 ```bash
 cd ~/AssemblyScout
@@ -151,65 +132,21 @@ source install/setup.bash
 ros2 launch assemblyscout_physical physical_robot.launch.py
 ```
 
-La C920 publica `/assemblyscout/base/camera/image` y la Yuji publica
-`/assemblyscout/arm/camera/image`. El visor web queda disponible en:
-
-- `http://<IP_RASPBERRY>:8080/stream_viewer?topic=/assemblyscout/base/camera/image`
-- `http://<IP_RASPBERRY>:8080/stream_viewer?topic=/assemblyscout/arm/camera/image`
-
-Los controles actuales son:
-
-- **R2:** avanzar
-- **L2:** retroceder
-- **Stick derecho horizontal:** girar
-- **Controles sueltos:** velocidad cero
-
-Para probar detección sin modificar el mundo, usa el botón **Añadir caja** del
-panel **Proximidad** de Gazebo. La caja es un obstáculo físico: la distancia que
-muestra cada sensor procede de su lectura láser, no de una distancia fijada en
-la interfaz.
-
-## Organización del repositorio
+## Organización
 
 ```text
-AssemblyScout/
-├── README.md
-└── src/
-    ├── assemblyscout_hardware/ # Puente preparado para ESP32 y pruebas físicas
-    ├── assemblyscout_physical/ # Launch exclusivo del robot físico y cámaras
-    ├── assemblyscout_teleop/   # Control PS4 y filtro de seguridad
-    ├── assemblyscout_autonomy/ # Visión y seguimiento automático de la ruta
-    └── robot_description/     # URDF, mallas, mundos, launch, RViz y Gazebo
+src/
+├── assemblyscout_autonomy/  # Visión, misión, reportes y chat local
+├── assemblyscout_hardware/  # Puente y firmware del ESP32
+├── assemblyscout_physical/  # Launch del robot físico y cámaras
+├── assemblyscout_teleop/    # PS4 y telemetría de proximidad
+└── robot_description/       # URDF, SDF, Gazebo, paneles y mallas
 ```
 
-### Dónde encontrar cada parte
+## Tecnologías
 
-- Para ejecutar o modificar la **simulación**, consulta `robot_description`.
-- Para el cableado, firmware y comunicación con el **ESP32**, consulta
-  `assemblyscout_hardware`.
-- Para arrancar el **robot físico** con cámaras y mando, consulta
-  `assemblyscout_physical`.
-- Para el mando PS4 y el monitor de proximidad, consulta
-  `assemblyscout_teleop`.
-- Para el seguimiento visual autónomo de la ruta simulada, consulta
-  `assemblyscout_autonomy`.
-
-Los README internos conservan la documentación técnica y las evidencias de las
-entregas anteriores:
-
-- [Teleoperación con PS4](src/assemblyscout_teleop/README.md)
-- [Modelo del robot, RViz y Gazebo](src/robot_description/README.md)
-
-## Tecnologías actuales
-
-- Ubuntu 24.04
-- ROS 2 Jazzy
-- Python
-- URDF y SDF
-- Gazebo Harmonic y `ros_gz`
-- RViz
-- SolidWorks
-- Control PS4
+Ubuntu 24.04 · ROS 2 Jazzy · Gazebo Harmonic · RViz · Python · URDF · SDF ·
+OpenCV · Ollama/Qwen3-VL · SolidWorks
 
 ## Autor
 

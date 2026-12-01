@@ -10,9 +10,12 @@
 #include <gz/transport/Node.hh>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QString>
 
 #include <string>
@@ -30,6 +33,7 @@ class SafetyStatusPanel : public gz::gui::Plugin
   Q_PROPERTY(QString rightDistance READ RightDistance NOTIFY RightDistanceChanged)
   Q_PROPERTY(QString station1Variant READ Station1Variant NOTIFY Station1VariantChanged)
   Q_PROPERTY(QString station2Variant READ Station2Variant NOTIFY Station2VariantChanged)
+  Q_PROPERTY(QString missionAlert READ MissionAlert NOTIFY MissionAlertChanged)
 
   public: QString FrontState() const { return this->frontState; }
   public: QString LeftState() const { return this->leftState; }
@@ -39,6 +43,7 @@ class SafetyStatusPanel : public gz::gui::Plugin
   public: QString RightDistance() const { return this->rightDistance; }
   public: QString Station1Variant() const { return this->station1Variant; }
   public: QString Station2Variant() const { return this->station2Variant; }
+  public: QString MissionAlert() const { return this->missionAlert; }
 
   public: Q_INVOKABLE void BeginBoxPlacement()
   {
@@ -64,6 +69,20 @@ class SafetyStatusPanel : public gz::gui::Plugin
     QCoreApplication::postEvent(
       window,
       new gz::gui::events::SpawnFromDescription(box));
+  }
+
+  public: Q_INVOKABLE void OpenLatestReport()
+  {
+    const QString report = QDir::homePath() +
+      "/assemblyscout_ws/reports/ultimo/reporte.html";
+    // En esta estación los HTML quedaron asociados a la propia app de Codex,
+    // que no muestra archivos locales desde Gazebo. Abrimos el navegador
+    // instalado y conservamos xdg-open como respaldo para otra computadora.
+    const QString firefox = QStandardPaths::findExecutable("firefox");
+    if (!firefox.isEmpty())
+      QProcess::startDetached(firefox, {"--new-window", report});
+    else
+      QProcess::startDetached("xdg-open", {report});
   }
 
   public: Q_INVOKABLE void SetStationVariant(
@@ -101,12 +120,14 @@ class SafetyStatusPanel : public gz::gui::Plugin
   signals: void RightDistanceChanged();
   signals: void Station1VariantChanged();
   signals: void Station2VariantChanged();
+  signals: void MissionAlertChanged();
 
   protected: void LoadConfig(const tinyxml2::XMLElement *_pluginElem) override
   {
     this->Context()->setContextProperty("SafetyStatusPanel", this);
 
     std::string topic = "/assemblyscout/safety/status";
+    std::string missionTopic = "/assemblyscout/mission/status";
     if (_pluginElem)
     {
       if (const auto *topicElem = _pluginElem->FirstChildElement("topic"))
@@ -114,8 +135,14 @@ class SafetyStatusPanel : public gz::gui::Plugin
         if (const auto *text = topicElem->GetText())
           topic = text;
       }
+      if (const auto *topicElem = _pluginElem->FirstChildElement("mission_topic"))
+      {
+        if (const auto *text = topicElem->GetText())
+          missionTopic = text;
+      }
     }
     this->node.Subscribe(topic, &SafetyStatusPanel::OnMessage, this);
+    this->node.Subscribe(missionTopic, &SafetyStatusPanel::OnMissionMessage, this);
   }
 
   private: void OnMessage(const gz::msgs::StringMsg &_message)
@@ -130,6 +157,23 @@ class SafetyStatusPanel : public gz::gui::Plugin
       this->SetSensor("front", sensors.value("front").toObject());
       this->SetSensor("left", sensors.value("left").toObject());
       this->SetSensor("right", sensors.value("right").toObject());
+    }, Qt::QueuedConnection);
+  }
+
+  private: void OnMissionMessage(const gz::msgs::StringMsg &_message)
+  {
+    const QString payload = QString::fromStdString(_message.data());
+    QMetaObject::invokeMethod(this, [this, payload]()
+    {
+      const auto document = QJsonDocument::fromJson(payload.toUtf8());
+      if (!document.isObject())
+        return;
+      const QString alert = document.object().value("alerta_obstaculo").toString();
+      if (this->missionAlert != alert)
+      {
+        this->missionAlert = alert;
+        emit MissionAlertChanged();
+      }
     }, Qt::QueuedConnection);
   }
 
@@ -193,17 +237,17 @@ class SafetyStatusPanel : public gz::gui::Plugin
       }
       else if (_variant == "error_1")
       {
+        mesh = "DiscoErrorC1_2.STL";
+        sizeZ = 0.016508;
+        collisionZ = 0.008254;
+      }
+      else
+      {
         mesh = "DiscoErrorC1_1.STL";
         centerX = 0.0075765;
         sizeX = 0.115153;
         sizeZ = 0.013500;
         collisionZ = 0.006750;
-      }
-      else
-      {
-        mesh = "DiscoErrorC1_2.STL";
-        sizeZ = 0.016508;
-        collisionZ = 0.008254;
       }
     }
     else
@@ -228,6 +272,19 @@ class SafetyStatusPanel : public gz::gui::Plugin
       }
     }
 
+    std::string ambient = "0.05 0.45 0.12 1";
+    std::string diffuse = "0.08 0.75 0.20 1";
+    if (_variant == "error_1")
+    {
+      ambient = "0.78 0.25 0.02 1";
+      diffuse = "1.00 0.45 0.03 1";
+    }
+    else if (_variant == "error_2")
+    {
+      ambient = "0.30 0.02 0.02 1";
+      diffuse = "0.55 0.04 0.04 1";
+    }
+
     const std::string modelName = "inspection_" + _station + "_piece";
     return "<sdf version='1.10'><model name='" + modelName + "'>"
       "<static>true</static><pose>" + std::to_string(stationX) + " " +
@@ -240,7 +297,7 @@ class SafetyStatusPanel : public gz::gui::Plugin
       " 0 " + std::to_string(visualZ) + " 0 0 0</pose><geometry><mesh><uri>"
       "model://robot_description/meshes/inspection/versions/" + mesh +
       "</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>"
-      "<material><ambient>0.52 0.56 0.60 1</ambient><diffuse>0.52 0.56 0.60 1</diffuse></material>"
+      "<material><ambient>" + ambient + "</ambient><diffuse>" + diffuse + "</diffuse></material>"
       "</visual></link></model></sdf>";
   }
 
@@ -282,6 +339,7 @@ class SafetyStatusPanel : public gz::gui::Plugin
   private: QString rightDistance{"sin lectura"};
   private: QString station1Variant{"correct"};
   private: QString station2Variant{"correct"};
+  private: QString missionAlert{};
 };
 }
 

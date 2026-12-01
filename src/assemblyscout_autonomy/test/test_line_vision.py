@@ -58,14 +58,29 @@ def test_keeps_wide_near_tape_from_low_downward_camera():
     assert reading['franja_cercana'] == 0
 
 
-def test_ignores_red_station_bar_during_route_following():
+def test_does_not_trigger_red_station_while_it_is_still_far_away():
     frame = blank_frame()
     cv2.line(frame, (320, 450), (320, 235), ROUTE_BLUE, 22)
+    # Esta barra cae en la franja media: puede verse en la cámara, pero el
+    # chasis todavía no llegó a ella y no debe iniciar el conteo.
     cv2.rectangle(frame, (230, 340), (420, 365), (0, 0, 255), -1)
 
     reading = analyze_frame(frame)
 
     assert reading['marca_estacion_azul'] is False
+    assert reading['marca_estacion_roja'] is False
+
+
+def test_triggers_red_station_only_when_it_reaches_the_near_tracking_band():
+    frame = blank_frame()
+    cv2.line(frame, (320, 450), (320, 235), ROUTE_BLUE, 22)
+    # Barra ya dentro de la franja inferior que alimenta el control del robot.
+    cv2.rectangle(frame, (230, 390), (420, 420), (0, 0, 255), -1)
+
+    reading = analyze_frame(frame)
+
+    assert reading['ruta_negra'] is True
+    assert reading['marca_estacion_roja'] is True
 
 
 def test_ignores_robot_shadow_even_when_it_crosses_the_floor():

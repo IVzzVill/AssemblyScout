@@ -3,7 +3,8 @@ import QtQuick.Controls 2.12
 
 Rectangle {
   implicitWidth: 290
-  implicitHeight: 460
+  // Deja margen para que la última barra y su nota queden dentro del fondo.
+  implicitHeight: 480
   color: "#1b222b"
   radius: 8
   border.width: 1
