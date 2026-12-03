@@ -20,6 +20,7 @@ setup(
     entry_points={
         'console_scripts': [
             'esp32_bridge = assemblyscout_hardware.esp32_bridge:main',
+            'arm_calibrator = assemblyscout_hardware.arm_calibrator:main',
         ],
     },
 )

@@ -119,9 +119,12 @@ pero no sustituye la clasificación registrada.
 ## Integración física: siguiente etapa
 
 La parte física ya cuenta con comunicación Raspberry Pi 5–ESP32, mando PS4,
-motores Cytron, encoders, odometría y cámaras. Aún falta trasladar y validar la
-autonomía completa en el robot real: tercer sensor de proximidad, IMU, brazo
-MG995, visión sobre piezas físicas y calibración de movimiento.
+motores Cytron, encoders, IMU BMI270, odometría filtrada con EKF, cámaras USB y
+control de tres servos MG995. El firmware inicializa el brazo en torreta 140°,
+hombro 150° y codo 180°, y el calibrador `arm_calibrator` permite probar
+ángulos reales antes de fijar una nueva posición. Aún falta trasladar y validar
+la autonomía completa en el robot real, junto con la captura persistente y la
+visión sobre piezas físicas.
 
 El launch físico se mantiene separado y no inicia Gazebo:
 

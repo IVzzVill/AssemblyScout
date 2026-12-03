@@ -12,10 +12,10 @@ import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from sensor_msgs.msg import Range
-from std_msgs.msg import String
+from sensor_msgs.msg import Imu, Range
+from std_msgs.msg import Float64, String
 
-from .protocol import command_line, parse_state
+from .protocol import arm_position_line, command_line, parse_state
 
 
 class Esp32Bridge(Node):
@@ -36,8 +36,19 @@ class Esp32Bridge(Node):
         self.declare_parameter('left_encoder_sign', 1.0)
         self.declare_parameter('right_encoder_sign', -1.0)
         self.declare_parameter('wheel_track_m', 0.190)
+        # El launch físico usa robot_localization como fuente oficial de la
+        # fusión. Se conserva este modo opcional solo para usar el puente solo.
+        self.declare_parameter('use_imu_heading', False)
+        self.declare_parameter('imu_yaw_weight', 0.35)
         self.declare_parameter('odom_frame_id', 'odom')
         self.declare_parameter('base_frame_id', 'base_link')
+        self.declare_parameter('enable_arm', True)
+        self.declare_parameter('turret_neutral_deg', 140.0)
+        self.declare_parameter('shoulder_neutral_deg', 150.0)
+        self.declare_parameter('elbow_neutral_deg', 180.0)
+        self.declare_parameter('turret_direction', 1.0)
+        self.declare_parameter('shoulder_direction', 1.0)
+        self.declare_parameter('elbow_direction', 1.0)
 
         self.transport_name = self.get_parameter('transport').value
         self.serial = None
@@ -58,6 +69,8 @@ class Esp32Bridge(Node):
             String, '/physical/esp32_state', 10)
         self.odom_publisher = self.create_publisher(
             Odometry, '/physical/odom', 10)
+        self.imu_publisher = self.create_publisher(
+            Imu, '/imu/data', 10)
         self.range_publishers = {
             name: self.create_publisher(Range, f'/physical/range/{name}', 10)
             for name in ('front', 'left', 'right')
@@ -68,6 +81,13 @@ class Esp32Bridge(Node):
             self.command_callback,
             10,
         )
+        for joint in ('turret', 'shoulder', 'elbow'):
+            self.create_subscription(
+                Float64,
+                f'/assemblyscout/arm/{joint}_position',
+                lambda message, name=joint: self.arm_position_callback(name, message),
+                10,
+            )
         self.create_timer(0.05, self.exchange)
         self.open_transport()
 
@@ -93,6 +113,26 @@ class Esp32Bridge(Node):
     def command_callback(self, message):
         self.last_command = message
         self.last_command_time = time.monotonic()
+
+    def arm_position_callback(self, joint, message):
+        """Convierte el ángulo ROS en radianes a un pulso seguro del MG995."""
+        if not self.get_parameter('enable_arm').value:
+            return
+        radians = float(message.data)
+        if not math.isfinite(radians):
+            self.get_logger().warning('Ángulo de brazo no finito; se ignoró.')
+            return
+        neutral = self.get_parameter(f'{joint}_neutral_deg').value
+        direction = self.get_parameter(f'{joint}_direction').value
+        degrees = neutral + direction * math.degrees(radians)
+        degrees = max(20.0, min(160.0, degrees))
+        self.sequence += 1
+        line = arm_position_line(joint, degrees, self.sequence)
+        self.last_wire_line = line
+        if self.serial is not None:
+            self.serial.write(line.encode('utf-8'))
+        elif self.transport_name == 'dry_run':
+            self.get_logger().info(f'Brazo simulado recibe: {line.strip()}')
 
     def clamp_command(self):
         """Limita el primer movimiento físico a una velocidad conservadora."""
@@ -143,17 +183,20 @@ class Esp32Bridge(Node):
             try:
                 message, consumed = decoder.raw_decode(raw)
             except json.JSONDecodeError as error:
-                self.get_logger().warning(f'Telemetría ESP32 ignorada: {error}')
+                # Una trama USB aislada puede llegar dañada o contener texto
+                # de arranque. Se descarta sin interrumpir la siguiente muestra.
+                self.get_logger().debug(f'Telemetría ESP32 ignorada: {error}')
                 return
             try:
                 self.publish_state(parse_state(json.dumps(message)))
             except ValueError as error:
-                self.get_logger().warning(f'Telemetría ESP32 ignorada: {error}')
+                self.get_logger().debug(f'Telemetría ESP32 ignorada: {error}')
             raw = raw[consumed:].lstrip()
 
     def publish_state(self, state):
         self.state_publisher.publish(String(data=json.dumps(state, sort_keys=True)))
         self.publish_odometry(state)
+        self.publish_imu(state)
         for name in ('front', 'left', 'right'):
             if name + '_m' not in state:
                 continue
@@ -167,8 +210,40 @@ class Esp32Bridge(Node):
             message.range = state[name + '_m'] if state[name + '_m'] is not None else float('inf')
             self.range_publishers[name].publish(message)
 
+    def publish_imu(self, state):
+        """Convierte la telemetría cruda de la BMI270 a sensor_msgs/Imu.
+
+        La BMI270 entrega aceleración en g y giro en grados/s. Aún no entrega
+        orientación absoluta, por eso se marca esa covarianza como desconocida.
+        """
+        imu = state.get('imu')
+        if not isinstance(imu, dict):
+            return
+        required = ('ax_g', 'ay_g', 'az_g', 'gx_dps', 'gy_dps', 'gz_dps')
+        try:
+            values = {key: float(imu[key]) for key in required}
+        except (KeyError, TypeError, ValueError):
+            self.get_logger().warning('Telemetría IMU incompleta; se ignoró la muestra.')
+            return
+        if not all(math.isfinite(value) for value in values.values()):
+            self.get_logger().warning('Telemetría IMU no finita; se ignoró la muestra.')
+            return
+        message = Imu()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.header.frame_id = 'imu_link'
+        message.orientation_covariance[0] = -1.0
+        gravity = 9.80665
+        message.linear_acceleration.x = values['ax_g'] * gravity
+        message.linear_acceleration.y = values['ay_g'] * gravity
+        message.linear_acceleration.z = values['az_g'] * gravity
+        degrees_to_radians = math.pi / 180.0
+        message.angular_velocity.x = values['gx_dps'] * degrees_to_radians
+        message.angular_velocity.y = values['gy_dps'] * degrees_to_radians
+        message.angular_velocity.z = values['gz_dps'] * degrees_to_radians
+        self.imu_publisher.publish(message)
+
     def publish_odometry(self, state):
-        """Integra encoders de la base diferencial sin modificar sus mandos."""
+        """Integra distancia de encoders y corrige el giro con la BMI270."""
         if 'left_ticks' not in state or 'right_ticks' not in state:
             return
         ticks = (state['left_ticks'], state['right_ticks'])
@@ -189,7 +264,20 @@ class Esp32Bridge(Node):
         delta_right = ((ticks[1] - self.last_encoder_ticks[1]) /
                        right_per_meter * self.get_parameter('right_encoder_sign').value)
         delta_distance = (delta_left + delta_right) / 2.0
-        delta_heading = (delta_right - delta_left) / wheel_track
+        encoder_delta_heading = (delta_right - delta_left) / wheel_track
+        elapsed = None
+        if self.last_odom_time is not None:
+            elapsed = (now - self.last_odom_time).nanoseconds / 1e9
+        delta_heading = encoder_delta_heading
+        imu_yaw_rate = self.imu_yaw_rate(state)
+        if (self.get_parameter('use_imu_heading').value and elapsed and elapsed > 0.0
+                and imu_yaw_rate is not None):
+            weight = self.get_parameter('imu_yaw_weight').value
+            weight = max(0.0, min(1.0, weight))
+            # Filtro complementario por incremento: el encoder evita deriva de
+            # largo plazo y el giroscopio compensa deslizamiento momentáneo.
+            delta_heading = ((1.0 - weight) * encoder_delta_heading +
+                             weight * imu_yaw_rate * elapsed)
         midpoint_heading = self.odom_heading + delta_heading / 2.0
         self.odom_x += delta_distance * math.cos(midpoint_heading)
         self.odom_y += delta_distance * math.sin(midpoint_heading)
@@ -206,14 +294,33 @@ class Esp32Bridge(Node):
         message.pose.pose.position.y = self.odom_y
         message.pose.pose.orientation.z = math.sin(self.odom_heading / 2.0)
         message.pose.pose.orientation.w = math.cos(self.odom_heading / 2.0)
-        if self.last_odom_time is not None:
-            elapsed = (now - self.last_odom_time).nanoseconds / 1e9
-            if elapsed > 0.0:
-                message.twist.twist.linear.x = delta_distance / elapsed
-                message.twist.twist.angular.z = delta_heading / elapsed
+        # Incertidumbre inicial conservadora: el EKF combina esta estimación
+        # de encoders con el giroscopio de la BMI270.
+        message.pose.covariance[0] = 0.02
+        message.pose.covariance[7] = 0.02
+        message.pose.covariance[35] = 0.08
+        if elapsed and elapsed > 0.0:
+            message.twist.twist.linear.x = delta_distance / elapsed
+            message.twist.twist.angular.z = delta_heading / elapsed
+            message.twist.covariance[0] = 0.04
+            message.twist.covariance[35] = 0.12
         self.odom_publisher.publish(message)
         self.last_encoder_ticks = ticks
         self.last_odom_time = now
+
+    @staticmethod
+    def imu_yaw_rate(state):
+        """Extrae la velocidad de giro vertical de la BMI270 en rad/s."""
+        imu = state.get('imu')
+        if not isinstance(imu, dict):
+            return None
+        try:
+            value = float(imu['gz_dps'])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not math.isfinite(value):
+            return None
+        return value * math.pi / 180.0
 
     def publish_status(self, text):
         self.status_publisher.publish(String(data=text))

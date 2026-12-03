@@ -15,6 +15,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <VL53L0X.h>
+#include "SparkFun_BMI270_Arduino_Library.h"
 
 // Mapa eléctrico confirmado con el equipo.
 constexpr uint8_t ENCODER_LEFT_A = 34;
@@ -33,6 +34,24 @@ constexpr uint8_t XSHUT_FRONT = 18;      // sensor central/frontal
 constexpr uint8_t I2C_SDA = 21;
 constexpr uint8_t I2C_SCL = 22;
 
+// Señales PWM para los tres MG995. La alimentación de los servos es externa.
+// GPIO13 (P13) queda libre en el pinout físico y es salida PWM.
+// Se usa para aislar la torreta de la antigua línea D16, que no mostró pulso.
+constexpr uint8_t SERVO_TURRET = 16;
+constexpr uint8_t SERVO_SHOULDER = 17;
+constexpr uint8_t SERVO_ELBOW = 5;
+constexpr float SERVO_MIN_DEG = 20.0f;
+constexpr float SERVO_MAX_DEG = 180.0f;
+constexpr uint16_t SERVO_MIN_US = 600;
+constexpr uint16_t SERVO_MAX_US = 2400;
+constexpr float TURRET_NEUTRAL_DEG = 140.0f;
+constexpr float SHOULDER_NEUTRAL_DEG = 150.0f;
+constexpr float ELBOW_NEUTRAL_DEG = 180.0f;
+// Prueba temporal: habilita 1500 us en P13 incluso sin ROS. Desactivar tras
+// comprobar la señal y antes de operar el brazo normalmente.
+constexpr bool TURRET_OUTPUT_DIAGNOSTIC = false;
+constexpr bool TURRET_PIN_DC_TEST = false;
+
 // Ajustar después de medir el robot físico.
 constexpr float WHEEL_TRACK_M = 0.190f;
 constexpr float MAX_WHEEL_MPS = 0.20f;
@@ -45,16 +64,36 @@ volatile long leftTicks = 0;
 volatile long rightTicks = 0;
 
 VL53L0X frontSensor;
-VL53L0X leftSensor;
 VL53L0X rightSensor;
 bool frontSensorReady = false;
-bool leftSensorReady = false;
 bool rightSensorReady = false;
+
+// La BMI270 comparte el bus I2C con los sensores de distancia. Se prueban las
+// dos direcciones que permite SDO/SA0 para que una diferencia de cableado no
+// deje al robot sin telemetría. CS debe estar a 3.3 V para usar I2C.
+BMI270 imu;
+bool imuReady = false;
+
+float turretTargetDeg = -1.0f;
+float shoulderTargetDeg = -1.0f;
+float elbowTargetDeg = -1.0f;
+
+// Canales LEDC dedicados para los servos. Los motores usan 14 y 15.
+constexpr uint8_t SERVO_TURRET_CHANNEL = 2;
+constexpr uint8_t SERVO_SHOULDER_CHANNEL = 3;
+constexpr uint8_t SERVO_ELBOW_CHANNEL = 4;
+constexpr uint32_t SERVO_PWM_HZ = 50;
+constexpr uint8_t SERVO_PWM_BITS = 16;
+bool turretPwmAttached = false;
+bool shoulderPwmAttached = false;
+bool elbowPwmAttached = false;
 
 char serialLine[192];
 size_t serialLength = 0;
 unsigned long lastCommandMs = 0;
 unsigned long lastTelemetryMs = 0;
+unsigned long lastTurretDiagnosticMs = 0;
+bool turretDiagnosticHigh = false;
 
 void IRAM_ATTR onLeftEncoder() {
   leftTicks += digitalRead(ENCODER_LEFT_A) == digitalRead(ENCODER_LEFT_B) ? 1 : -1;
@@ -67,7 +106,7 @@ void IRAM_ATTR onRightEncoder() {
 void setupPwm(uint8_t pin, uint8_t channel) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   (void)channel;
-  ledcAttach(pin, 20000, 8);
+  ledcAttachChannel(pin, 20000, 8, channel);
 #else
   ledcSetup(channel, 20000, 8);
   ledcAttachPin(pin, channel);
@@ -97,6 +136,48 @@ void stopMotors() {
   writePwm(MOTOR_RIGHT_PWM, 1, 0);
 }
 
+uint8_t servoChannelForPin(uint8_t pin) {
+  if (pin == SERVO_TURRET) return SERVO_TURRET_CHANNEL;
+  if (pin == SERVO_SHOULDER) return SERVO_SHOULDER_CHANNEL;
+  return SERVO_ELBOW_CHANNEL;
+}
+
+bool &servoAttachedForPin(uint8_t pin) {
+  if (pin == SERVO_TURRET) return turretPwmAttached;
+  if (pin == SERVO_SHOULDER) return shoulderPwmAttached;
+  return elbowPwmAttached;
+}
+
+void ensureServoPwm(uint8_t pin) {
+  bool &attached = servoAttachedForPin(pin);
+  if (attached) return;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttachChannel(pin, SERVO_PWM_HZ, SERVO_PWM_BITS, servoChannelForPin(pin));
+#else
+  ledcSetup(servoChannelForPin(pin), SERVO_PWM_HZ, SERVO_PWM_BITS);
+  ledcAttachPin(pin, servoChannelForPin(pin));
+#endif
+  attached = true;
+}
+
+void writeServoPulseUs(uint8_t pin, uint16_t pulseUs) {
+  ensureServoPwm(pin);
+  const uint32_t duty = (static_cast<uint32_t>(pulseUs) * 65535UL) / 20000UL;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(pin, duty);
+#else
+  ledcWrite(servoChannelForPin(pin), duty);
+#endif
+}
+
+void setServoDegrees(uint8_t pin, float degrees) {
+  const float safeDegrees = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
+  const float fraction = safeDegrees / 180.0f;
+  const uint16_t pulseUs = SERVO_MIN_US + static_cast<uint16_t>(
+      fraction * (SERVO_MAX_US - SERVO_MIN_US));
+  writeServoPulseUs(pin, pulseUs);
+}
+
 bool readJsonFloat(const char *line, const char *key, float &result) {
   const char *value = strstr(line, key);
   if (value == nullptr) return false;
@@ -108,6 +189,22 @@ bool readJsonFloat(const char *line, const char *key, float &result) {
 }
 
 void processCommand(const char *line) {
+  if (strstr(line, "\"type\":\"arm_position\"") != nullptr) {
+    float degrees = 0.0f;
+    if (!readJsonFloat(line, "\"degrees\"", degrees)) return;
+    if (strstr(line, "\"joint\":\"turret\"") != nullptr) {
+      setServoDegrees(SERVO_TURRET, degrees);
+      turretTargetDeg = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
+    } else if (strstr(line, "\"joint\":\"shoulder\"") != nullptr) {
+      setServoDegrees(SERVO_SHOULDER, degrees);
+      shoulderTargetDeg = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
+    } else if (strstr(line, "\"joint\":\"elbow\"") != nullptr) {
+      setServoDegrees(SERVO_ELBOW, degrees);
+      elbowTargetDeg = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
+    }
+    return;
+  }
+
   // command_line() de protocol.py no agrega espacios: validamos ese contrato.
   if (strstr(line, "\"type\":\"cmd_vel\"") == nullptr) return;
 
@@ -142,8 +239,17 @@ void setupSensors() {
   }
   delay(20);
   frontSensorReady = startSensor(frontSensor, XSHUT_FRONT, 0x30);
-  leftSensorReady = startSensor(leftSensor, XSHUT_LEFT, 0x31);
+  // El VL53 izquierdo ya no forma parte del robot. Se mantiene apagado para
+  // que una unidad defectuosa no bloquee el bus I2C compartido.
+  digitalWrite(XSHUT_LEFT, LOW);
   rightSensorReady = startSensor(rightSensor, XSHUT_RIGHT, 0x32);
+}
+
+void setupImu() {
+  imuReady = imu.beginI2C(BMI2_I2C_PRIM_ADDR, Wire) == BMI2_OK;
+  if (!imuReady) {
+    imuReady = imu.beginI2C(BMI2_I2C_SEC_ADDR, Wire) == BMI2_OK;
+  }
 }
 
 float sensorDistance(VL53L0X &sensor, bool ready) {
@@ -160,6 +266,31 @@ void printDistance(float meters) {
   else Serial.print(meters, 3);
 }
 
+void printImu() {
+  if (!imuReady || imu.getSensorData() != BMI2_OK) {
+    Serial.print("null");
+    return;
+  }
+  Serial.print("{\"ax_g\":");
+  Serial.print(imu.data.accelX, 4);
+  Serial.print(",\"ay_g\":");
+  Serial.print(imu.data.accelY, 4);
+  Serial.print(",\"az_g\":");
+  Serial.print(imu.data.accelZ, 4);
+  Serial.print(",\"gx_dps\":");
+  Serial.print(imu.data.gyroX, 3);
+  Serial.print(",\"gy_dps\":");
+  Serial.print(imu.data.gyroY, 3);
+  Serial.print(",\"gz_dps\":");
+  Serial.print(imu.data.gyroZ, 3);
+  Serial.print("}");
+}
+
+void printServoTarget(float targetDegrees) {
+  if (targetDegrees < 0.0f) Serial.print("null");
+  else Serial.print(targetDegrees, 1);
+}
+
 void publishState() {
   noInterrupts();
   const long currentLeftTicks = leftTicks;
@@ -173,9 +304,18 @@ void publishState() {
   Serial.print(",\"front_m\":");
   printDistance(sensorDistance(frontSensor, frontSensorReady));
   Serial.print(",\"left_m\":");
-  printDistance(sensorDistance(leftSensor, leftSensorReady));
+  Serial.print("null");
   Serial.print(",\"right_m\":");
   printDistance(sensorDistance(rightSensor, rightSensorReady));
+  Serial.print(",\"imu\":");
+  printImu();
+  Serial.print(",\"arm\":{\"turret_deg\":");
+  printServoTarget(turretTargetDeg);
+  Serial.print(",\"shoulder_deg\":");
+  printServoTarget(shoulderTargetDeg);
+  Serial.print(",\"elbow_deg\":");
+  printServoTarget(elbowTargetDeg);
+  Serial.print("}");
   Serial.println("}");
 }
 
@@ -183,9 +323,30 @@ void setup() {
   Serial.begin(115200);
   pinMode(MOTOR_LEFT_DIR, OUTPUT);
   pinMode(MOTOR_RIGHT_DIR, OUTPUT);
-  setupPwm(MOTOR_LEFT_PWM, 0);
-  setupPwm(MOTOR_RIGHT_PWM, 1);
+  // Reservar canales altos para los motores. ESP32Servo usa los bajos
+  // (0, 1, 2) a 50 Hz para los tres servos, sin competir con 20 kHz.
+  setupPwm(MOTOR_LEFT_PWM, 14);
+  setupPwm(MOTOR_RIGHT_PWM, 15);
   stopMotors();
+  if (TURRET_PIN_DC_TEST) {
+    // Prueba eléctrica: 3.3 V estables y medibles con multímetro. No es una
+    // señal de servo y se ejecuta sólo con la fuente externa apagada.
+    pinMode(SERVO_TURRET, OUTPUT);
+    digitalWrite(SERVO_TURRET, HIGH);
+  } else {
+    // Al arrancar, lleva las tres articulaciones a una posición neutral.
+    // Después pueden recibir nuevas posiciones por el protocolo ROS.
+    setServoDegrees(SERVO_TURRET, TURRET_NEUTRAL_DEG);
+    setServoDegrees(SERVO_SHOULDER, SHOULDER_NEUTRAL_DEG);
+    setServoDegrees(SERVO_ELBOW, ELBOW_NEUTRAL_DEG);
+    turretTargetDeg = TURRET_NEUTRAL_DEG;
+    shoulderTargetDeg = SHOULDER_NEUTRAL_DEG;
+    elbowTargetDeg = ELBOW_NEUTRAL_DEG;
+    if (TURRET_OUTPUT_DIAGNOSTIC) {
+      writeServoPulseUs(SERVO_TURRET, 1400);
+      lastTurretDiagnosticMs = millis();
+    }
+  }
 
   // GPIO34 y 35 no tienen pull-up interno: los encoders necesitan su pull-up externo.
   pinMode(ENCODER_LEFT_A, INPUT);
@@ -197,6 +358,7 @@ void setup() {
 
   Wire.begin(I2C_SDA, I2C_SCL);
   setupSensors();
+  setupImu();
   lastCommandMs = millis();
 }
 
@@ -212,6 +374,15 @@ void loop() {
     } else if (serialLength >= sizeof(serialLine) - 1) {
       serialLength = 0;
     }
+  }
+
+  // Prueba visible y acotada: alterna unos grados alrededor del centro cada
+  // tres segundos, aun sin ROS. Sólo se usa durante el diagnóstico.
+  if (TURRET_OUTPUT_DIAGNOSTIC && !TURRET_PIN_DC_TEST &&
+      millis() - lastTurretDiagnosticMs >= 3000) {
+    turretDiagnosticHigh = !turretDiagnosticHigh;
+    writeServoPulseUs(SERVO_TURRET, turretDiagnosticHigh ? 1600 : 1400);
+    lastTurretDiagnosticMs = millis();
   }
 
   if (millis() - lastCommandMs > COMMAND_TIMEOUT_MS) stopMotors();

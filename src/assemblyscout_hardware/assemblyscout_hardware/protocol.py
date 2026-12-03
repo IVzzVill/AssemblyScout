@@ -10,6 +10,7 @@ import math
 
 
 COMMAND_TYPE = 'cmd_vel'
+ARM_COMMAND_TYPE = 'arm_position'
 STATE_TYPE = 'state'
 
 
@@ -24,6 +25,22 @@ def command_line(linear_mps, angular_radps, sequence):
         'type': COMMAND_TYPE,
         'linear_mps': round(float(linear_mps), 4),
         'angular_radps': round(float(angular_radps), 4),
+        'sequence': int(sequence),
+    }, separators=(',', ':')) + '\n'
+
+
+def arm_position_line(joint, degrees, sequence):
+    """Devuelve una orden segura para una articulación física del brazo."""
+    if joint not in ('turret', 'shoulder', 'elbow'):
+        raise ValueError('Articulación de brazo no reconocida')
+    if not math.isfinite(degrees) or not 20.0 <= degrees <= 160.0:
+        raise ValueError('El ángulo físico del brazo debe estar entre 20 y 160 grados')
+    if sequence < 0:
+        raise ValueError('La secuencia no puede ser negativa')
+    return json.dumps({
+        'type': ARM_COMMAND_TYPE,
+        'joint': joint,
+        'degrees': round(float(degrees), 1),
         'sequence': int(sequence),
     }, separators=(',', ':')) + '\n'
 
@@ -48,4 +65,6 @@ def parse_state(line):
             raise ValueError(f'Lectura inválida: {key}')
     if 'imu' in message and isinstance(message['imu'], dict):
         result['imu'] = message['imu']
+    if 'arm' in message and isinstance(message['arm'], dict):
+        result['arm'] = message['arm']
     return result

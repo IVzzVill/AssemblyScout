@@ -15,3 +15,6 @@ __pycache__/
 
 # Reportes e imágenes generados durante la simulación
 reports/
+
+# Herramientas instaladas localmente para programar el ESP32
+bin/

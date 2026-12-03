@@ -8,8 +8,7 @@ está en `firmware/assemblyscout_esp32/assemblyscout_esp32.ino`.
 
 La Raspberry envía órdenes por USB a 115200 baudios. El ESP32 aplica un
 watchdog de 500 ms: si deja de recibir una orden válida, ambos motores se
-detienen. También devuelve los ticks de encoders y las distancias de hasta tres
-VL53L0X en el mismo enlace serial.
+detienen. También devuelve los ticks de encoders, las distancias frontal y derecha, y la telemetría de la BMI270 en el mismo enlace serial.
 
 El mapa usado en el firmware es el cableado documentado por el equipo:
 
@@ -20,7 +19,8 @@ El mapa usado en el firmware es el cableado documentado por el equipo:
 | Cytron izquierda PWM / DIR | 27 / 14 |
 | Cytron derecha PWM / DIR | 25 / 26 |
 | I2C SDA / SCL | 21 / 22 |
-| VL53L0X frontal, izquierdo, derecho: XSHUT | 18, 19, 23 |
+| VL53L0X frontal y derecho: XSHUT | 18, 23 |
+| XSHUT izquierdo, reservado y desactivado | 19 |
 
 Antes de cargarlo hay que instalar en Arduino CLI el core `esp32:esp32` y la
 biblioteca `VL53L0X` de Pololu. Antes del primer ensayo, revisar en el archivo
@@ -40,11 +40,10 @@ calibración usa la prueba de 40 cm: 5202.5 ticks/m a la izquierda y 4615.0
 ticks/m a la derecha, con el encoder derecho invertido. Es una referencia
 provisional: se ajustará cuando haya espacio para medir un metro completo.
 
-Actualmente los sensores frontal y derecho están comprobados. El tercer
-VL53L0X bloquea el bus I2C cuando se conecta y debe sustituirse o revisarse
-antes de activar los tres a la vez. El sketch
-`firmware/vl53_diagnostic/vl53_diagnostic.ino` permite comprobarlos uno por
-uno sin arrancar motores ni ROS.
+Los sensores frontal y derecho están comprobados. El sensor izquierdo se
+retiró del alcance físico y su XSHUT permanece en bajo para que no afecte el
+bus I2C. La BMI270 comparte SDA/SCL en GPIO 21/22, publica aceleración y giro
+y se combina con los encoders para estabilizar la odometría.
 
 ## Brazo con tres MG995
 
@@ -78,5 +77,29 @@ Antes de montar el brazo completo:
    ni Raspberry Pi.
 
 Las posiciones del brazo en Gazebo se expresan en radianes. La relación entre
-esos ángulos y los pulsos PWM físicos se calibrará por articulación; no se debe
+esos ángulos y los pulsos PWM físicos se calibra por articulación; no se debe
 suponer que es idéntica para los tres MG995.
+
+El firmware inicializa los servos físicos en las posiciones comprobadas de
+arranque: torreta 140°, hombro 150° y codo 180°. El puente ROS escucha los
+temas de la simulación y convierte radianes a grados físicos alrededor del
+neutro configurado para cada articulación:
+
+| Articulación | Tópico |
+|---|---|
+| Torreta | `/assemblyscout/arm/turret_position` |
+| Hombro | `/assemblyscout/arm/shoulder_position` |
+| Codo | `/assemblyscout/arm/elbow_position` |
+
+Para ajustar la posición mecánica sin recompilar, inicia el sistema físico y
+ejecuta en otra terminal:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/assemblyscout_ws/install/setup.bash
+ros2 run assemblyscout_hardware arm_calibrator
+```
+
+Después usa `t <grados>`, `h <grados>` o `c <grados>`. El rango protegido es
+20° a 180°. Cuando se confirma una posición, se fija en el firmware y se
+vuelve a cargar en la ESP32.

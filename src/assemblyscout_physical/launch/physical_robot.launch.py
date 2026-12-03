@@ -6,13 +6,21 @@ hardware ya validado y deja la base detenida hasta recibir una orden del mando.
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from ament_index_python.packages import get_package_share_directory
+from pathlib import Path
 
 
 def generate_launch_description():
+    ekf_config = str(
+        Path(get_package_share_directory('assemblyscout_physical')) /
+        'config' / 'physical_ekf.yaml'
+    )
     return LaunchDescription([
         DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
+        DeclareLaunchArgument('use_ekf', default_value='true'),
         DeclareLaunchArgument(
             'c920_device',
             default_value='/dev/video0',
@@ -32,7 +40,17 @@ def generate_launch_description():
                 'serial_port': LaunchConfiguration('serial_port'),
                 'max_linear_mps': 0.15,
                 'max_angular_radps': 0.70,
+                # La fusión oficial se hace en physical_ekf.
+                'use_imu_heading': False,
             }],
+            output='screen',
+        ),
+        Node(
+            package='robot_localization',
+            executable='ekf_node',
+            name='physical_ekf',
+            parameters=[ekf_config],
+            condition=IfCondition(LaunchConfiguration('use_ekf')),
             output='screen',
         ),
         Node(

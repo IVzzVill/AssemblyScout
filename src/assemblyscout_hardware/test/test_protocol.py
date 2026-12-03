@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from assemblyscout_hardware.protocol import command_line, parse_state
+from assemblyscout_hardware.protocol import arm_position_line, command_line, parse_state
+from assemblyscout_hardware.esp32_bridge import Esp32Bridge
 
 
 def test_command_line_is_one_json_line():
@@ -14,6 +15,19 @@ def test_command_line_is_one_json_line():
     }
 
 
+def test_arm_command_uses_one_named_safe_joint():
+    line = arm_position_line('turret', 90.0, 8)
+    assert json.loads(line) == {
+        'type': 'arm_position', 'joint': 'turret', 'degrees': 90.0,
+        'sequence': 8,
+    }
+
+
+def test_arm_command_rejects_unsafe_angle():
+    with pytest.raises(ValueError):
+        arm_position_line('elbow', 180.0, 1)
+
+
 def test_parse_state_keeps_valid_sensor_data():
     state = parse_state(
         '{"type":"state","left_ticks":12,"right_ticks":15,'
@@ -22,6 +36,23 @@ def test_parse_state_keeps_valid_sensor_data():
     assert state['left_ticks'] == 12
     assert state['front_m'] == 0.4
     assert state['left_m'] is None
+
+
+def test_parse_state_keeps_imu_sample():
+    state = parse_state(
+        '{"type":"state","imu":{"ax_g":0.0,"ay_g":0.1,"az_g":1.0,'
+        '"gx_dps":0.0,"gy_dps":0.0,"gz_dps":2.5}}')
+    assert state['imu']['az_g'] == 1.0
+
+
+def test_parse_state_keeps_servo_target_acknowledgement():
+    state = parse_state(
+        '{"type":"state","arm":{"turret_deg":90.0,"shoulder_deg":null}}')
+    assert state['arm']['turret_deg'] == 90.0
+
+
+def test_imu_yaw_rate_converts_degrees_per_second_to_radians():
+    assert Esp32Bridge.imu_yaw_rate({'imu': {'gz_dps': 180.0}}) == pytest.approx(3.14159265)
 
 
 def test_parse_state_rejects_invalid_distance():
