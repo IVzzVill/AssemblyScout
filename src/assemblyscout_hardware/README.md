@@ -81,7 +81,7 @@ esos ángulos y los pulsos PWM físicos se calibra por articulación; no se debe
 suponer que es idéntica para los tres MG995.
 
 El firmware inicializa los servos físicos en las posiciones comprobadas de
-arranque: torreta 140°, hombro 150° y codo 180°. El puente ROS escucha los
+arranque: torreta 140°, hombro 120° y codo 180°. El puente ROS escucha los
 temas de la simulación y convierte radianes a grados físicos alrededor del
 neutro configurado para cada articulación:
 

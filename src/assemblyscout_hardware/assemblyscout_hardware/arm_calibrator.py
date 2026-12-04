@@ -15,8 +15,8 @@ class ArmCalibrator(Node):
             'h': self.create_publisher(Float64, '/assemblyscout/arm/shoulder_position', 10),
             'c': self.create_publisher(Float64, '/assemblyscout/arm/elbow_position', 10),
         }
-        self.angles = {'t': 140.0, 'h': 150.0, 'c': 180.0}
-        self.neutral = {'t': 140.0, 'h': 150.0, 'c': 180.0}
+        self.angles = {'t': 140.0, 'h': 120.0, 'c': 180.0}
+        self.neutral = {'t': 140.0, 'h': 120.0, 'c': 180.0}
 
     def set_angle(self, joint, degrees):
         degrees = max(20.0, min(180.0, float(degrees)))

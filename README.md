@@ -116,24 +116,128 @@ La clasificación de la simulación usa colores para que el resultado sea
 repetible. Qwen complementa el reporte con una conclusión en lenguaje natural,
 pero no sustituye la clasificación registrada.
 
-## Integración física: siguiente etapa
+## Integración física — avance del 3 de diciembre de 2026
 
-La parte física ya cuenta con comunicación Raspberry Pi 5–ESP32, mando PS4,
-motores Cytron, encoders, IMU BMI270, odometría filtrada con EKF, cámaras USB y
-control de tres servos MG995. El firmware inicializa el brazo en torreta 140°,
-hombro 150° y codo 180°, y el calibrador `arm_calibrator` permite probar
-ángulos reales antes de fijar una nueva posición. Aún falta trasladar y validar
-la autonomía completa en el robot real, junto con la captura persistente y la
-visión sobre piezas físicas.
+**Seguimiento físico implementado; misión completa de inspección en integración.**
+El seguimiento de cinta azul se probó en el robot. La búsqueda en abanico y la
+fusión de IMU/encoders están implementadas y cubiertas por pruebas de software;
+queda validar sus límites y calibración en el montaje real.
 
-El launch físico se mantiene separado y no inicia Gazebo:
+| Componente | Estado actual |
+|---|---|
+| ESP32 + Cytron | Motores controlados por serial; sentido corregido para el montaje |
+| C920 | Seguimiento azul y detección de marcas rojas |
+| Encoders + BMI270 | Giro combinado en el launch de seguimiento |
+| Sensores frontal y derecho | Parada por proximidad o pérdida de telemetría válida |
+| Brazo MG995 | HOME del firmware: torreta 140°, hombro 120°, codo 180° |
+| Inspección automática | Pendiente: poses, transiciones, captura y coordinación |
+| Raspberry + computadora | Distribución prevista; despliegue completo pendiente |
+
+### Qué conectar y encender
+
+1. Conectar ESP32 por USB y C920 a la computadora con ROS 2 Jazzy.
+2. Encender la alimentación de motores para probar movimiento. Mantener GND común.
+3. La alimentación regulada de servos es independiente. Al energizar/reiniciar,
+   el brazo puede ir a HOME; dejar libre su recorrido.
+4. Cerrar otros procesos que ocupen la cámara o el serial antes de lanzar seguimiento.
+5. Al terminar, pausar, cerrar el launch y apagar la alimentación; sostener el brazo
+   si puede caer al desenergizarlo.
+
+El firmware ya cargado permanece en la ESP32. No se recompila ni se vuelve a
+cargar para cada arranque de ROS. Este seguimiento no requiere Ollama ni Raspberry.
+
+### Lanzamientos disponibles
+
+- `line_follow.launch.py`: cámara y lógica de seguimiento; `drive:=true` agrega
+  el puente ESP32, empieza pausado e integra IMU/encoders para la orientación.
+- `physical_robot.launch.py`: componentes físicos generales, mando PS4,
+  cámaras y EKF. No ejecuta todavía la misión autónoma completa y no debe
+  abrirse junto al seguimiento porque compartirían cámara/serial.
+
+### Pendientes para reproducir la misión de simulación
+
+- Definir y validar poses de inspección y movimientos del brazo por estación.
+- Coordinar detención, pose, captura, retorno a HOME y continuación del recorrido.
+- Adaptar y validar evasión física; hoy el seguimiento detiene ante obstáculos.
+- Guardar capturas con identificador y estación; enviarlas con reintentos desde
+  Raspberry a la computadora para análisis y reportes.
+- Preparar el launch de escritorio con agente, chat y botón de último reporte.
+- Desplegar en Raspberry, configurar dispositivos y probar la misión completa.
+
+La arquitectura prevista mantiene Ollama y reportes en la computadora; la
+Raspberry ejecutará control y captura. El envío por SSH/SFTP aún no está integrado.
+
+### Prueba física de seguimiento de cinta (C920)
+
+El lanzamiento independiente `line_follow.launch.py` muestra la cámara real y la
+interpretación de cinta azul/marcas rojas usando el detector de la simulación.
+Cierra otros lanzamientos físicos y visores que ocupen la cámara o el puerto serial.
 
 ```bash
-cd ~/AssemblyScout
+cd ~/assemblyscout_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-ros2 launch assemblyscout_physical physical_robot.launch.py
+ros2 launch assemblyscout_physical line_follow.launch.py
 ```
+
+Por defecto es **solo visión**: no abre la ESP32 ni envía órdenes a los motores.
+La ventana muestra imagen original, detecciones, estado, velocidad y giro propuestos.
+Apunta la cámara hacia la cinta: debe aparecer en la franja inferior de la imagen.
+Usa cinta azul sobre fondo contrastante, curvas suaves y marcas rojas transversales.
+Los colores y la iluminación reales deben comprobarse en el visor antes de circular.
+
+Para seguir la ruta con la base física, cierra el visor y ejecuta:
+
+```bash
+ros2 launch assemblyscout_physical line_follow.launch.py drive:=true
+```
+
+Este modo empieza **en pausa**. Con la ventana seleccionada, Espacio inicia/pausa,
+R reinicia el recorrido (queda pausado en modo físico), Q o Escape cierran.
+La velocidad nominal es 0.04 m/s, configurable con `speed:=0.04` (máximo 0.085).
+El puente usa un tópico exclusivo para esta prueba y no arranca el control PS4.
+No ejecutar simultáneamente `physical_robot.launch.py`.
+
+- Sigue azul con corrección de giro limitada. Si pierde cinta cercana o imagen, se detiene.
+- Primera marca roja: sigue durante 5 s de avance solicitado y para 7 s.
+- Segunda marca: sigue 3 s, para 7 s y termina. Los tiempos se ajustan con
+  `station1_delay:=5.0 station2_delay:=3.0`; no equivalen a distancia medida.
+- Una marca persistente no cuenta dos veces; requiere desaparecer antes de rearmarse.
+- En movimiento exige telemetría reciente y lecturas válidas de frente/derecha;
+  se detiene si alguna es menor a 0.09 m.
+- Estas paradas son de prueba: no ejecutan inspecciones del brazo ni reportes.
+  El firmware puede llevar los servos a su HOME al reiniciarse la ESP32.
+- No detecta bordes de mesa: probar primero la visión sobre la mesa y el movimiento
+  sobre el suelo, con espacio alrededor y acceso inmediato a la alimentación.
+
+La cámara se selecciona por el identificador USB de la C920 (no la webcam integrada).
+Puede sobrescribirse con `camera:=/dev/video2` y el serial con `serial_port:=/dev/ttyUSB0`.
+Se publican `/physical/line/status` y `/physical/line/debug_image` para diagnóstico.
+
+Para recompilar después de descargar estos cambios:
+
+```bash
+colcon build --packages-select assemblyscout_hardware assemblyscout_autonomy assemblyscout_physical --symlink-install
+source install/setup.bash
+```
+
+#### Recuperación en abanico (montaje de cámara adelantada)
+
+El seguimiento físico reduce la velocidad según la curva y suaviza el giro.
+Tras al menos 0.3 s de cinta cercana válida, perderla con imagen aún disponible
+activa una única búsqueda sin avance: aproximadamente 17° hacia un lado, 17°
+hacia el otro respecto al rumbo original, y regreso al rumbo inicial. Máximo
+8 s; se detiene si la odometría falta/envejece, hay obstáculo, supera 23° de
+excursión o estima más de 3 cm de desplazamiento. No repite el abanico hasta
+recuperar cinta válida durante 0.3 s. Espacio y Q siguen deteniendo la prueba.
+
+Requiere `/physical/odom` reciente del puente ESP32; solo visión no genera
+movimientos de búsqueda sin esa orientación. El lanzamiento combina 65% encoders y 35% giroscopio Z de la IMU
+para estimar el giro en `/physical/odom`. Sin lectura IMU válida, usa encoders;
+no integra el giroscopio a través de pausas de telemetría mayores a 0.5 s.
+No supone una calibración métrica de perspectiva: aún hay que validar signo y escala de los
+encoders y ajustar el seguimiento sobre la ruta real. La pérdida de cámara
+siempre detiene, sin búsqueda. Estas modificaciones no afectan la simulación.
 
 ## Organización
 

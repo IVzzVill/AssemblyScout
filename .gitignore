@@ -18,3 +18,11 @@ reports/
 
 # Herramientas instaladas localmente para programar el ESP32
 bin/
+
+# Cachés de pruebas y configuración privada local
+.pytest_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example

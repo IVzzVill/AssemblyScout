@@ -45,7 +45,7 @@ constexpr float SERVO_MAX_DEG = 180.0f;
 constexpr uint16_t SERVO_MIN_US = 600;
 constexpr uint16_t SERVO_MAX_US = 2400;
 constexpr float TURRET_NEUTRAL_DEG = 140.0f;
-constexpr float SHOULDER_NEUTRAL_DEG = 150.0f;
+constexpr float SHOULDER_NEUTRAL_DEG = 120.0f;
 constexpr float ELBOW_NEUTRAL_DEG = 180.0f;
 // Prueba temporal: habilita 1500 us en P13 incluso sin ROS. Desactivar tras
 // comprobar la señal y antes de operar el brazo normalmente.
@@ -57,8 +57,9 @@ constexpr float WHEEL_TRACK_M = 0.190f;
 constexpr float MAX_WHEEL_MPS = 0.20f;
 constexpr unsigned long COMMAND_TIMEOUT_MS = 500;
 constexpr unsigned long TELEMETRY_PERIOD_MS = 100;
-constexpr bool LEFT_MOTOR_REVERSED = false;
-constexpr bool RIGHT_MOTOR_REVERSED = false;
+// Corrección del montaje físico: avance positivo debe mover ambas ruedas hacia delante.
+constexpr bool LEFT_MOTOR_REVERSED = true;
+constexpr bool RIGHT_MOTOR_REVERSED = true;
 
 volatile long leftTicks = 0;
 volatile long rightTicks = 0;

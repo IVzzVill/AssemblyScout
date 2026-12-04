@@ -44,7 +44,7 @@ class Esp32Bridge(Node):
         self.declare_parameter('base_frame_id', 'base_link')
         self.declare_parameter('enable_arm', True)
         self.declare_parameter('turret_neutral_deg', 140.0)
-        self.declare_parameter('shoulder_neutral_deg', 150.0)
+        self.declare_parameter('shoulder_neutral_deg', 120.0)
         self.declare_parameter('elbow_neutral_deg', 180.0)
         self.declare_parameter('turret_direction', 1.0)
         self.declare_parameter('shoulder_direction', 1.0)
@@ -270,12 +270,12 @@ class Esp32Bridge(Node):
             elapsed = (now - self.last_odom_time).nanoseconds / 1e9
         delta_heading = encoder_delta_heading
         imu_yaw_rate = self.imu_yaw_rate(state)
-        if (self.get_parameter('use_imu_heading').value and elapsed and elapsed > 0.0
+        if (self.get_parameter('use_imu_heading').value and elapsed and 0.0 < elapsed <= 0.5
                 and imu_yaw_rate is not None):
             weight = self.get_parameter('imu_yaw_weight').value
             weight = max(0.0, min(1.0, weight))
-            # Filtro complementario por incremento: el encoder evita deriva de
-            # largo plazo y el giroscopio compensa deslizamiento momentáneo.
+            # Mezcla incremental de encoders y giroscopio. No elimina la deriva;
+            # requiere verificar eje Z, sesgo y signos en el montaje físico.
             delta_heading = ((1.0 - weight) * encoder_delta_heading +
                              weight * imu_yaw_rate * elapsed)
         midpoint_heading = self.odom_heading + delta_heading / 2.0
