@@ -38,6 +38,8 @@ class LineControl:
         self.turn_time = None
         self.turn_failed = False
         self.turn_recoverable = False
+        self.marker_alignment_origin = None
+        self.marker_alignment_started = None
 
     def recover(self, now, pose):
         # Un solo abanico, medido desde la orientación de inicio; nunca avanza.
@@ -52,10 +54,10 @@ class LineControl:
             self.search = [now, pose, 1 if self.last_turn >= 0 else -1, 0]
         start, origin, direction, phase = self.search
         yaw = math.atan2(math.sin(pose[2]-origin[2]), math.cos(pose[2]-origin[2]))
-        if now-start >= 8.0 or math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > 0.03 or abs(yaw) > 0.40:
+        if now-start >= 8.0 or math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > 0.03 or abs(yaw) > 0.25:
             self.search = None
             return 0.0, 0.0, 'BUSQUEDA AGOTADA - DETENIDO'
-        targets = (direction * 0.30, -direction * 0.30, 0.0)
+        targets = (direction * 0.16, -direction * 0.16, 0.0)
         error = targets[phase]-yaw
         if abs(error) < 0.025:
             phase += 1
@@ -64,7 +66,7 @@ class LineControl:
                 return 0.0, 0.0, 'SIN RUTA TRAS ABANICO - DETENIDO'
             self.search[3] = phase
             error = targets[phase]-yaw
-        return 0.0, max(-0.20, min(0.20, 2.0*error)), 'BUSCANDO CINTA EN ABANICO'
+        return 0.0, max(-0.12, min(0.12, 1.5*error)), 'BUSCANDO CINTA EN ABANICO'
 
     def reset_tracking(self):
         self.filtered_offset = self.filtered_heading = None
@@ -80,6 +82,7 @@ class LineControl:
         self.phase = 'ruta'
         self.elapsed = 0.0
         self.reset_tracking()
+        self.search_ready = True
         return True
 
     def resume_image_interruption(self):
@@ -152,6 +155,21 @@ class LineControl:
         if self.phase == 'parada':
             return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
         red = reading.get('marca_estacion_roja', False)
+        if self.marker_alignment_origin is not None:
+            origin = self.marker_alignment_origin
+            if pose is None or not all(math.isfinite(v) for v in pose):
+                return 0.0, 0.0, 'MARCA FINAL: ESPERANDO ODOMETRIA'
+            if math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > .03:
+                return 0.0, 0.0, 'MARCA FINAL: REVISAR POSICION'
+            yaw_error = math.atan2(math.sin(pose[2]-origin[2]), math.cos(pose[2]-origin[2]))
+            if now-self.marker_alignment_started > 6 or abs(yaw_error) > .25:
+                return 0.0, 0.0, 'MARCA FINAL: ALINEACION INTERRUMPIDA'
+            if abs(yaw_error) > .04:
+                return 0.0, max(-.12, min(.12, -1.5*yaw_error)), 'MARCA FINAL: ALINEANDO TRAS BUSQUEDA'
+            self.marker_alignment_origin = None
+            self.marker_alignment_started = None
+            self.search = None
+            red = True
         self.clear_time = self.clear_time + dt if not red else 0.0
         marker_distance_ok = (not self.require_marker_odom or
                               (self.marker_accepted_pose is not None and pose is not None
@@ -163,6 +181,13 @@ class LineControl:
         if self.phase == 'ruta' and self.marker_ready and red:
             if self.require_marker_odom and (pose is None or not all(math.isfinite(v) for v in pose)):
                 return 0.0, 0.0, 'MARCA: SIN ODOMETRIA - DETENIDO'
+            if self.station == 2 and self.search is not None and pose is not None:
+                origin = self.search[1]
+                yaw_error = math.atan2(math.sin(pose[2]-origin[2]), math.cos(pose[2]-origin[2]))
+                if abs(yaw_error) > .04:
+                    self.marker_alignment_origin = origin
+                    self.marker_alignment_started = now
+                    return 0.0, 0.0, 'MARCA FINAL: ALINEANDO TRAS BUSQUEDA'
             self.marker_accepted_pose = pose
             self.station += 1
             self.marker_ready = False

@@ -251,11 +251,44 @@ def armed():
 def test_fan_has_no_forward_motion_and_reverses_at_limit():
     ctl = armed()
     assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
-    assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[:2] == (0, .2)
-    assert ctl.step(1.2, {}, True, True, pose=(0, 0, .30))[1] < 0
-    assert ctl.step(1.3, {}, True, True, pose=(0, 0, -.30))[1] > 0
+    assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[:2] == (0, .12)
+    assert ctl.step(1.2, {}, True, True, pose=(0, 0, .16))[1] < 0
+    assert ctl.step(1.3, {}, True, True, pose=(0, 0, -.16))[1] > 0
     assert ctl.step(1.4, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
     assert ctl.step(1.5, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+
+
+def test_short_search_allowed_when_leaving_station_without_near_line():
+    ctl = LineControl()
+    ctl.station = 2
+    ctl.phase = 'parada'
+    assert ctl.resume_station()
+    assert ctl.step(0, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    v, w, _ = ctl.step(.5, {}, True, True, pose=(0, 0, 0))
+    assert v == 0 and 0 < abs(w) <= .12
+
+
+def test_final_marker_seen_during_search_aligns_before_counting():
+    ctl = armed()
+    ctl.station = 2
+    ctl.step(.6, {}, True, True, pose=(0, 0, 0))
+    ctl.step(1.1, {}, True, True, pose=(0, 0, 0))
+    assert ctl.step(1.2, reading(True), True, True, pose=(0, 0, .13))[:2] == (0, 0)
+    assert ctl.station == 2
+    v, w, _ = ctl.step(1.3, {}, True, True, pose=(0, 0, .13))
+    assert v == 0 and w < 0
+    ctl.step(1.4, {}, True, True, pose=(0, 0, 0))
+    assert ctl.station == 3 and ctl.phase == 'conteo'
+
+
+def test_final_marker_alignment_cannot_spin_indefinitely():
+    ctl = armed()
+    ctl.station = 2
+    ctl.step(.6, {}, True, True, pose=(0, 0, 0))
+    ctl.step(1.1, {}, True, True, pose=(0, 0, 0))
+    ctl.step(1.2, reading(True), True, True, pose=(0, 0, .13))
+    assert ctl.step(8, {}, True, True, pose=(0, 0, .13))[:2] == (0, 0)
+    assert ctl.station == 2
 
 
 def test_fan_timeout_and_missing_odom_stop():
