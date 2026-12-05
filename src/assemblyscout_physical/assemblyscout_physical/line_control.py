@@ -3,12 +3,13 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.04, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1):
+    def __init__(self, speed=0.04, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=3.0):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell
         self.distances = distances
         self.turn_direction = turn_direction
+        self.final_delay = final_delay
         self.reset()
 
     def reset(self):
@@ -125,24 +126,24 @@ class LineControl:
         if self.phase == 'ruta' and self.marker_ready and red:
             self.station += 1
             self.marker_ready = False
-            if self.station == 1:
+            if self.station in (1, 3):
                 self.phase = 'conteo'
                 self.elapsed = 0.0
                 self.cross_origin = None
             elif self.station == 2:
                 self.phase = 'parada'
                 return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
-            else:
-                self.phase = 'giro_final'
-                return 0.0, 0.0, 'TERCERA MARCA - DETENIDO'
         valid = (reading.get('ruta_negra') and reading.get('confianza_ruta', 0) >= 0.6
                  and reading.get('franja_cercana') == 0)
         values = (reading.get('desviacion'), reading.get('angulo_linea'))
         if self.phase == 'conteo':
             if previous_motion:
                 self.elapsed += dt
-            remaining = max(0.0, self.delays[0] - self.elapsed)
+            remaining = max(0.0, (self.final_delay if self.station == 3 else self.delays[0]) - self.elapsed)
             if remaining <= 0.0:
+                if self.station == 3:
+                    self.phase = 'giro_final'
+                    return 0.0, 0.0, 'TERCERA MARCA - DETENIDO'
                 self.phase = 'parada'
                 return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
             if not valid:
@@ -153,7 +154,7 @@ class LineControl:
                     self.cross_reason = 'CINTA PERDIDA'
                     return 0.0, 0.0, 'CINTA PERDIDA - DETENIDO'
                 self.was_moving = True
-                return min(self.speed, 0.02), 0.0, f'CELDA 1: parar en {remaining:.1f} s'
+                return min(self.speed, 0.02), 0.0, f'MARCA {self.station}: parar en {remaining:.1f} s'
             self.cross_origin = None
         if not valid or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
             self.red_time = self.clear_time = 0.0
@@ -174,5 +175,5 @@ class LineControl:
         label = 'SIGUIENDO AZUL'
         if self.phase == 'conteo':
             linear = min(linear, 0.02)
-            label = f'CELDA 1: parar en {remaining:.1f} s'
+            label = f'MARCA {self.station}: parar en {remaining:.1f} s'
         return linear, angular, label

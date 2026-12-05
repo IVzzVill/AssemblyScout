@@ -87,11 +87,15 @@ def test_station_waits_for_manual_resume():
 def test_third_marker_turns_in_place_and_stops_at_90():
     ctl = LineControl(turn_direction=-1)
     ctl.station = 2
-    assert ctl.step(0, reading(True), True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(0, reading(True), True, True, pose=(0, 0, 0))[0] > 0
+    assert ctl.phase == 'conteo'
+    for tick in range(1, 30):
+        assert ctl.step(tick*.1, reading(True), True, True, pose=(0, 0, 0))[0] > 0
+    assert ctl.step(3.1, reading(True), True, True, pose=(0, 0, 0))[:2] == (0, 0)
     assert ctl.phase == 'giro_final' and ctl.station == 3
-    assert ctl.step(.1, reading(True), True, True, pose=(0, 0, 0))[:2] == (0, 0)
-    assert ctl.step(.2, reading(True), True, True, pose=(0, 0, -.4)) == (0, -.22, 'GIRANDO 90 GRADOS')
-    assert ctl.step(.3, reading(True), True, True, pose=(0, 0, -1.56))[:2] == (0, 0)
+    assert ctl.step(3.2, reading(True), True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(3.3, reading(True), True, True, pose=(0, 0, -.4)) == (0, -.22, 'GIRANDO 90 GRADOS')
+    assert ctl.step(3.4, reading(True), True, True, pose=(0, 0, -1.56))[:2] == (0, 0)
     assert ctl.phase == 'fin'
 
 
@@ -100,8 +104,10 @@ def test_final_turn_stops_if_orientation_lost_or_wrong_way():
         ctl = LineControl()
         ctl.station = 2
         ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
-        ctl.step(.1, reading(True), True, True, pose=(0, 0, 0))
-        assert ctl.step(.2, reading(True), True, True, pose=bad_pose)[:2] == (0, 0)
+        for tick in range(1, 32):
+            ctl.step(tick*.1, reading(True), True, True, pose=(0, 0, 0))
+        ctl.step(3.2, reading(True), True, True, pose=(0, 0, 0))
+        assert ctl.step(3.3, reading(True), True, True, pose=bad_pose)[:2] == (0, 0)
         assert ctl.turn_failed
 
 

@@ -218,7 +218,7 @@ No ejecutar simultáneamente `physical_robot.launch.py`.
 - En movimiento exige telemetría reciente y lecturas válidas de frente/derecha;
   se detiene si alguna es menor a 0.09 m.
 - Las dos primeras paradas ordenan la pose, guardan una foto en Descargas y
-  regresan a HOME. La tercera detiene y gira 90° en su eje, hacia la derecha
+  regresan a HOME. La tercera avanza hasta 3 s, se detiene y gira 90° en su eje, hacia la derecha
   por defecto; `final_turn_direction:=1` selecciona izquierda. El giro termina
   si falla la odometría, hay obstáculo o se excede el tiempo o desplazamiento.
   Las fotos son de prueba y aún no generan reportes. El firmware puede llevar

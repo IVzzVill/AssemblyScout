@@ -22,6 +22,7 @@ def start_nodes(context):
                                                  ('auto_inspection', bool),
                                                  ('final_turn_direction', int),
                                                  ('station1_delay', float), ('station2_delay', float),
+                                                 ('final_delay', float),
                                                  ('station1_distance', float), ('station2_distance', float)]}], output='screen')
     inspection_camera = Node(package='usb_cam', executable='usb_cam_node_exe',
                   name='inspection_camera', condition=IfCondition(LaunchConfiguration('drive')),
@@ -55,6 +56,7 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='0.04'),
         DeclareLaunchArgument('station1_delay', default_value='3.0'),
         DeclareLaunchArgument('station2_delay', default_value='3.0'),
+        DeclareLaunchArgument('final_delay', default_value='3.0'),
         DeclareLaunchArgument('station1_distance', default_value='0.12'),
         DeclareLaunchArgument('station2_distance', default_value='0.12'),
         OpaqueFunction(function=start_nodes),

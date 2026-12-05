@@ -108,8 +108,8 @@ HOME. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
 El seguimiento está probado en la computadora. La primera marca ejecuta el
 avance ajustado de 3 s; la segunda se detiene al detectarla y necesita ajuste
 físico de posición. Las dos celdas usan la pose 10° / 90° / 160°, guardan foto
-local en `~/Downloads` y regresan a HOME. La tercera marca ordena giro a la
-derecha de 90°. La segunda inspección, el recorrido completo y el giro aún
+local en `~/Downloads` y regresan a HOME. Tras la tercera marca avanza hasta
+3 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
 necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
 reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.
