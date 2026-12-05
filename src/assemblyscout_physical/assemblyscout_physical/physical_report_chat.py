@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import queue
+import subprocess
 import threading
 import tkinter as tk
 from tkinter import messagebox, scrolledtext
@@ -115,8 +116,12 @@ class PhysicalChat:
         if not path.is_file():
             messagebox.showinfo('Sin reporte', 'Aún no hay un reporte completo de las dos celdas para abrir.')
             return
-        if not webbrowser.open(path.resolve().as_uri()):
-            messagebox.showerror('No se pudo abrir', f'Abre manualmente:\n{path}')
+        try:
+            subprocess.Popen(['xdg-open', str(path.resolve())], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            if not webbrowser.open(path.resolve().as_uri()):
+                messagebox.showerror('No se pudo abrir', f'Abre manualmente:\n{path}')
 
     def send(self):
         question = self.entry.get().strip()

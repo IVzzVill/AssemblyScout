@@ -91,3 +91,20 @@ def test_watcher_writes_report_while_qwen_pending_and_updates(tmp_path):
     data = json.loads(output.read_text())
     assert data['celdas']['1']['sugerencia_modelo'] == 'error_1'
     assert data['celdas']['2']['sugerencia_modelo'] == 'inconcluso'
+
+
+def test_operator_feedback_survives_agent_refresh_and_becomes_reference(tmp_path):
+    make_catalog(tmp_path)
+    run_id = 'abc123def456'
+    images = {n: tmp_path / f'inspeccion_celda{n}_20261205_x_run{run_id}.png' for n in (1, 2)}
+    for image in images.values():
+        image.write_bytes(b'image')
+    feedback = tmp_path / 'feedback'
+    feedback.mkdir()
+    (feedback / f'{run_id}.json').write_text(json.dumps({'celdas': {
+        str(n): {'resultado': 'correcto', 'imagen': str(images[n])} for n in (1, 2)}}))
+    refresh_mission_reports(tmp_path, tmp_path / 'reportes_qwen')
+    data = json.loads((tmp_path / 'reportes_fisicos' / run_id / 'resultado.json').read_text())
+    assert all(data['celdas'][str(n)]['resultado'] == 'correcto' for n in (1, 2))
+    assert catalog_examples(tmp_path, 1, feedback_dir=feedback)['correcto'] == images[1]
+    assert catalog_examples(tmp_path, 1, exclude=images[1], feedback_dir=feedback)['correcto'] != images[1]

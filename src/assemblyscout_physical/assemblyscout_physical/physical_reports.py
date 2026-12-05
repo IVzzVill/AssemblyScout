@@ -25,7 +25,7 @@ DESCRIPTIONS = {
 }
 
 
-def catalog_examples(root, station, exclude=None):
+def catalog_examples(root, station, exclude=None, feedback_dir=None):
     """Un ejemplo por categoría; no cambia ni copia el catálogo del operador."""
     examples = {}
     for category, label in CATEGORY_NAMES.items():
@@ -36,6 +36,18 @@ def catalog_examples(root, station, exclude=None):
         if not files:
             raise ValueError(f'Faltan ejemplos: {folder}')
         examples[category] = files[len(files)//2]
+    # Las revisiones humanas son ejemplos de referencia, no entrenamiento del modelo.
+    if feedback_dir is not None and Path(feedback_dir).is_dir():
+        for record in sorted(Path(feedback_dir).glob('*.json'), key=lambda p: p.stat().st_mtime):
+            try:
+                data = json.loads(record.read_text(encoding='utf-8'))
+                reviewed = data['celdas'][str(station)]
+                category = reviewed['resultado']
+                image = Path(reviewed['imagen'])
+                if category in examples and image.is_file() and (exclude is None or image.resolve() != Path(exclude).resolve()):
+                    examples[category] = image
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
     return examples
 
 
@@ -54,7 +66,7 @@ def encoded_image(path):
 
 
 def classify_with_catalog(image, station, catalog, endpoint='http://127.0.0.1:11434/api/chat'):
-    examples = catalog_examples(catalog, station, exclude=image)
+    examples = catalog_examples(catalog, station, exclude=image, feedback_dir=Path(image).parent / 'feedback')
     labels = list(CATEGORY_NAMES)
     images = [encoded_image(examples[key]) for key in labels] + [encoded_image(image)]
     prompt = (f'Analiza la celda {station}. Recibes cuatro imágenes en este orden: '
@@ -86,7 +98,7 @@ def classify_with_catalog(image, station, catalog, endpoint='http://127.0.0.1:11
                    else 'La imagen no permite proponer una categoría.')
     return {'resultado': 'pendiente_revision', 'criticidad': 'sin determinar',
             'sugerencia_modelo': suggestion, 'observacion': observation.strip(),
-            'descripcion': f'Sugerencia preliminar {suggestion}: {description} Requiere revisión humana.',
+            'descripcion': f'Resultado automático: {suggestion}. {description}',
             'referencias': {key: str(value) for key, value in examples.items()}}
 
 
@@ -122,6 +134,21 @@ def mission_findings(images, analysis_dir):
             findings[station] = {'resultado': 'pendiente_revision', 'criticidad': 'sin determinar',
                 'sugerencia_modelo': 'inconcluso', 'descripcion': 'Análisis de Qwen pendiente.',
                 'observacion': 'No se ha completado el análisis; la imagen requiere revisión humana.'}
+        match = RUN_NAME.fullmatch(image.name)
+        if match:
+            try:
+                feedback_path = image.parent / 'feedback' / (match.group(2) + '.json')
+                reviewed = json.loads(feedback_path.read_text(encoding='utf-8'))['celdas'][str(station)]
+                category = reviewed['resultado']
+                if category not in CATEGORY_NAMES:
+                    raise ValueError('Categoría inválida')
+                findings[station] = dict(findings[station], resultado=category,
+                    descripcion=f'Resultado: {CATEGORY_NAMES[category]}. {DESCRIPTIONS[station][category]}',
+                    observacion=DESCRIPTIONS[station][category],
+                    criticidad='sin defectos reportados' if category == 'correcto' else 'por evaluar',
+                    origen_resultado='confirmado_por_operador')
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
     return findings
 
 
@@ -147,8 +174,7 @@ def write_physical_report(report_root, run_id, captures, findings):
     run_dir.mkdir(parents=True, exist_ok=True)
     for station in (1, 2):
         shutil.copy2(captures[station], run_dir / f'celda_{station}.png')
-    conclusion = ('Sugerencias preliminares de Qwen; requieren revisión humana.\n\n' +
-                  '\n\n'.join(f'Celda {s}: {findings[s].get("observacion", "Análisis pendiente.")}' for s in (1, 2)))
+    conclusion = '\n\n'.join(f'Celda {s}: {findings[s].get("descripcion", "Análisis pendiente.")}' for s in (1, 2))
     payload = {'generado_en': datetime.now().isoformat(timespec='seconds'), 'tipo': 'fisico',
                'recorrido_id': run_id, 'celdas': {str(s): findings[s] for s in (1, 2)},
                'analisis_vlm_local': conclusion}
@@ -164,7 +190,7 @@ def write_physical_report(report_root, run_id, captures, findings):
             'img{width:100%;height:auto;background:#20252b}'
             'pre{white-space:pre-wrap;background:#f3f6f8;padding:14px;border-radius:8px}'
             '</style><h1>Reporte de inspección AssemblyScout</h1><p>Generado: ' + html.escape(payload['generado_en']) +
-            '</p>' + rows + '<h2>Conclusión de Qwen</h2><pre>' + html.escape(payload['analisis_vlm_local']) + '</pre></html>')
+            '</p>' + rows + '<h2>Resultado de la inspección</h2><pre>' + html.escape(payload['analisis_vlm_local']) + '</pre></html>')
     _atomic_text(run_dir / 'reporte.html', page)
     _atomic_text(run_dir / 'resultado.json', json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     latest = root / 'ultimo'

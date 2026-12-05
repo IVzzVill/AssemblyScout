@@ -108,10 +108,9 @@ bloqueada hasta desaparecer y avanzar 12 cm. Para cambiar cámaras o serial usar
 
 El seguimiento está probado en la computadora. La primera marca ejecuta el
 avance ajustado de 3 s; la segunda también avanza 3 s antes de detenerse,
-pendiente de calibración física. Las dos celdas usan sus poses locales guardadas, guardan foto
+ajustado para la pista física. Las dos celdas usan sus poses locales guardadas, guardan foto
 local en `~/Downloads` y regresan a HOME. Tras la tercera marca avanza hasta
-18 s (5 siguiendo la cinta y 13 manteniendo el rumbo alcanzado), se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
-necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
+18 s (5 siguiendo la cinta y 13 manteniendo el rumbo alcanzado), se detiene y gira 90° a la derecha. Se ha realizado el recorrido completo con ambas inspecciones y el giro; los tiempos deben ajustarse a cada montaje. Si la captura falla, el robot queda detenido y Enter
 reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.
 
@@ -133,7 +132,7 @@ pruebas sin obstáculos que puedan quedar fuera de la vista de los sensores.
 El giro y las posiciones se estiman: no hay sensores de posición en los servos.
 Hacer las primeras pruebas con espacio libre y vigilar el brazo.
 
-La evasión implementada aún requiere validación física. La clasificación fiable
+La evasión se ha probado en la pista física; sus límites dependen de la escena y los sensores. La clasificación fiable
 de piezas físicas requiere validación y referencias. Ollama no es necesario en la
 Raspberry para los dos lanzamientos actuales.
 
@@ -216,3 +215,8 @@ automáticamente. El reporte puede aparecer con el análisis pendiente y actuali
 cuando termine Qwen. Sus sugerencias son preliminares y requieren revisión humana;
 no equivalen a un modelo entrenado ni certifican la pieza. El análisis en CPU puede
 tardar varios minutos. Si Ollama no está disponible, aún se puede abrir el reporte.
+
+Las correcciones guardadas en `capturas_robot/feedback/` se usan como ejemplos
+para inspecciones posteriores; no modifican los pesos de Qwen ni sustituyen su
+validación con capturas independientes. El registro detallado de eventos del
+recorrido en el reporte está pendiente.
