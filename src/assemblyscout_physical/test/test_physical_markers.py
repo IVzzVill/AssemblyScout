@@ -44,6 +44,25 @@ def test_marker_detected_in_middle_of_roi_but_not_at_top():
     assert detect_marker(image) is None
 
 
+def test_final_marker_can_be_detected_earlier_but_still_must_cross_blue():
+    image = frame()
+    cv2.rectangle(image, (300, 250), (340, 440), (255, 0, 0), -1)
+    cv2.rectangle(image, (240, 255), (400, 268), (0, 0, 255), -1)
+    assert detect_marker(image) is None
+    assert detect_marker(image, final=True) is not None
+    image = frame()
+    cv2.rectangle(image, (300, 250), (340, 440), (255, 0, 0), -1)
+    cv2.rectangle(image, (20, 255), (180, 268), (0, 0, 255), -1)
+    assert detect_marker(image, final=True) is None
+
+
+def test_final_marker_handles_wide_blue_strip_near_top_of_roi():
+    image = frame()
+    cv2.rectangle(image, (285, 250), (355, 440), (255, 0, 0), -1)
+    cv2.rectangle(image, (220, 255), (430, 268), (0, 0, 255), -1)
+    assert detect_marker(image, final=True) is not None
+
+
 def test_rejects_red_bar_without_crossing_blue():
     image = frame()
     cv2.rectangle(image, (250, 365), (390, 375), (255, 0, 0), -1)

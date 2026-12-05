@@ -109,7 +109,8 @@ class LinePreview(Node):
             if frame.shape[:2] != (480, 640):
                 frame = cv2.resize(frame, (640, 480), interpolation=cv2.INTER_LINEAR)
             reading, debug = analyze_frame(frame, return_debug=True)
-            marker = detect_marker(frame)
+            marker = detect_marker(frame, final=self.control.station == 2 and self.control.phase == 'ruta')
+            reading['marca_candidata'] = marker is not None
             reading['marca_estacion_roja'] = self.marker_confirmation.update(marker is not None)
             lower_debug = debug[int(debug.shape[0]*.48):int(debug.shape[0]*.92)]
             old_red = (lower_debug[:, :, 2] > 150) & (lower_debug[:, :, 1] < 120) & (lower_debug[:, :, 0] < 120)

@@ -259,12 +259,17 @@ class LineControl:
         target = max(-0.22, min(0.22, -0.30 * offset - 0.22 * heading))
         if abs(offset) < .035 and abs(heading) < .05:
             target = 0.0
-        change = 0.35 * (dt if dt > 0 else 0.05)
+        # Cuando la corrección cambia de lado, reducir el ritmo de inversión
+        # evita órdenes alternadas por pequeñas variaciones de la imagen.
+        rate = 0.18 if target * self.last_turn < 0 else 0.35
+        change = rate * (dt if dt > 0 else 0.05)
         angular = self.last_turn + max(-change, min(change, target-self.last_turn))
         self.last_turn = angular
         # Una velocidad demasiado baja puede no vencer la fricción de las
         # ruedas. El mínimo se escala con la velocidad elegida por el usuario.
         linear = self.speed * max(0.65, 1.0 - 0.65*abs(heading) - 0.5*abs(offset))
+        if self.phase == 'ruta' and self.station == 2 and reading.get('marca_candidata'):
+            linear = min(linear, .026)
         self.was_moving = linear > 0
         label = 'SIGUIENDO AZUL'
         if self.phase == 'conteo':

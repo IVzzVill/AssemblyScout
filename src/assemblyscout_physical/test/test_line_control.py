@@ -315,6 +315,26 @@ def test_noisy_line_does_not_instantly_reverse_steering():
     assert ctl.step(1, reading(offset=-.4), True, True)[1] < 0
 
 
+def test_steering_reversal_is_rate_limited():
+    ctl = LineControl()
+    ctl.last_turn = .15
+    ctl.filtered_offset = .8
+    ctl.filtered_heading = 0.0
+    ctl.last_time = 0.0
+    v, turn, _ = ctl.step(.1, reading(offset=.8), True, True)
+    assert v > 0
+    assert turn >= .15 - .18 * .1 - 1e-9
+
+
+def test_final_candidate_temporarily_slows_without_stopping():
+    ctl = LineControl()
+    ctl.station = 2
+    data = reading()
+    data['marca_candidata'] = True
+    velocity, _, _ = ctl.step(0, data, True, True)
+    assert 0 < velocity <= .026
+
+
 def test_fan_cancelled_by_obstacle_and_recovers_visible_line():
     ctl = armed()
     ctl.step(.6, {}, True, True, pose=(0, 0, 0))

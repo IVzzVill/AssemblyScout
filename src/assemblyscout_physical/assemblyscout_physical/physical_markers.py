@@ -5,7 +5,7 @@ from collections import deque
 import time
 
 
-def detect_marker(frame):
+def detect_marker(frame, final=False):
     height, width = frame.shape[:2]
     top, bottom = int(height * .48), int(height * .92)
     roi = frame[top:bottom]
@@ -18,12 +18,16 @@ def detect_marker(frame):
     accepted = None
     for contour in contours:
         x, y, w, h = cv2.boundingRect(contour)
+        minimum_depth = .15 if final else .50
         if (cv2.contourArea(contour) < 160 or h < 6 or w < width*.10 or w < 2.5*h
-                or y+h < roi.shape[0]*.50):
+                or y+h < roi.shape[0]*minimum_depth):
             continue
         # La cinta azul debe encontrarse junto a la barra y cruzar su zona
         # interior, incluso si el rojo tapa el tramo de azul justo debajo.
-        margin = max(12, int(roi.shape[0]*.15))
+        # En la marca final la barra aparece más lejos. Se necesita una
+        # porción mayor de cinta para estimar bien su dirección, especialmente
+        # cuando la cinta es más ancha que la franja cercana disponible.
+        margin = max(12, int(roi.shape[0]*(.30 if final else .15)))
         x1, x2 = x+int(w*.08), x+w-int(w*.08)
         nearby = blue[max(0, y-margin):min(roi.shape[0], y+h+margin), x1:x2]
         if nearby.size and cv2.countNonZero(nearby) >= 80:
