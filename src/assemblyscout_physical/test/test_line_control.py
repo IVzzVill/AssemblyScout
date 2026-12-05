@@ -71,6 +71,19 @@ def test_turn_resumes_after_obstacle_without_losing_orientation():
     assert ctl.step(.3, {}, True, True, pose=(0, 0, -.4), allow_obstacle_resume=True)[1] < 0
 
 
+def test_final_turn_waits_for_stationary_odometry():
+    ctl = LineControl()
+    ctl.phase = 'giro_final'
+    ctl.station = 3
+    assert ctl.step(0, reading(), True, True, pose=(0, 0, 0), base_stopped=False)[:2] == (0, 0)
+    assert ctl.step(.1, reading(), True, True, pose=(0, 0, 0), base_stopped=True)[:2] == (0, 0)
+    assert ctl.step(.3, reading(), True, True, pose=(0, 0, 0), base_stopped=True)[:2] == (0, 0)
+    assert ctl.turn_start is None
+    assert ctl.step(.6, reading(), True, True, pose=(0, 0, 0), base_stopped=True)[:2] == (0, 0)
+    assert ctl.turn_start is not None
+    assert ctl.step(.7, reading(), True, True, pose=(0, 0, -.1), base_stopped=False)[1] < 0
+
+
 def test_interruption_retains_cause_after_recovery():
     for fresh, enabled, blocked, reason in [
         (False, True, False, 'SIN IMAGEN'),
@@ -221,6 +234,24 @@ def test_final_default_runs_18_seconds_with_matching_distance_guard():
         assert ctl.step(tick * .1, {}, True, True, pose=(tick * .002, 0, 0))[0] > 0
     assert ctl.step(18.1, {}, True, True, pose=(.362, 0, 0))[:2] == (0, 0)
     assert ctl.phase == 'giro_final'
+
+
+def test_final_approach_ignores_blue_steering_and_never_returns_to_route():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    detected = reading(True, offset=.8)
+    detected['angulo_linea'] = -.9
+    assert ctl.step(0, detected, True, True, pose=(0, 0, 0))[:2] == (.02, 0)
+    for tick in range(1, 180):
+        blue = reading(offset=(-1 if tick % 2 else 1) * .8)
+        blue['angulo_linea'] = .9
+        assert ctl.step(tick * .1, blue, True, True, pose=(tick*.002, 0, 0))[1] == 0
+    assert ctl.step(18.1, reading(), True, True, pose=(.362, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'giro_final'
+    for tick in range(182, 188):
+        assert ctl.step(tick*.1, reading(offset=.8), True, True,
+                        pose=(.362, 0, 0), base_stopped=False)[:2] == (0, 0)
+        assert ctl.phase == 'giro_final'
 
 
 def test_final_marker_without_tape_stops_when_odometry_lost():

@@ -41,6 +41,7 @@ class LineControl:
         self.turn_time = None
         self.turn_failed = False
         self.turn_recoverable = False
+        self.final_stop_since = None
         self.marker_alignment_origin = None
         self.marker_alignment_started = None
 
@@ -113,12 +114,13 @@ class LineControl:
         return True
 
     def step(self, now, reading, fresh, enabled, obstacle=False, pose=None, allow_obstacle_resume=False,
-             search_clear=True):
+             search_clear=True, base_stopped=None):
         dt = 0.0 if self.last_time is None else max(0.0, min(0.2, now-self.last_time))
         self.last_time = now
         previous_motion = self.was_moving
         self.was_moving = False
         if not enabled or obstacle or not fresh:
+            self.final_stop_since = None
             if self.phase == 'giro_final' and self.turn_start is not None:
                 self.turn_failed = True
                 self.turn_recoverable = True
@@ -136,6 +138,7 @@ class LineControl:
             if pose is None or not all(math.isfinite(v) for v in pose):
                 self.turn_failed = True
                 self.turn_recoverable = True
+                self.final_stop_since = None
                 return 0.0, 0.0, 'GIRO EN ESPERA: SIN ODOMETRIA'
             if self.turn_failed:
                 if self.turn_recoverable and allow_obstacle_resume:
@@ -144,6 +147,14 @@ class LineControl:
                     return 0.0, 0.0, 'GIRO: REANUDANDO'
                 return 0.0, 0.0, 'GIRO EN ESPERA'
             if self.turn_start is None:
+                if base_stopped is not None:
+                    if not base_stopped:
+                        self.final_stop_since = None
+                        return 0.0, 0.0, 'TERCERA MARCA: ESPERANDO PARADA'
+                    if self.final_stop_since is None:
+                        self.final_stop_since = now
+                    if now-self.final_stop_since < .4:
+                        return 0.0, 0.0, 'TERCERA MARCA: ESPERANDO PARADA'
                 self.turn_start = pose
                 self.turn_time = now
                 return 0.0, 0.0, 'INICIANDO GIRO FINAL'
@@ -238,10 +249,12 @@ class LineControl:
                     return 0.0, 0.0, 'TERCERA MARCA - DETENIDO'
                 self.phase = 'parada'
                 return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
+            if self.station == 3:
+                # La marca final ya fue confirmada: no volver a seguir ni a
+                # girar hacia la cinta durante el avance de posicionamiento.
+                self.was_moving = True
+                return min(self.speed, 0.02), 0.0, f'MARCA FINAL: parar en {remaining:.1f} s'
             if not valid:
-                if self.station == 3:
-                    self.was_moving = True
-                    return min(self.speed, 0.02), 0.0, f'MARCA FINAL: parar en {remaining:.1f} s'
                 if self.cross_origin is None:
                     self.cross_origin = now
                 if now-self.cross_origin > 2.0:

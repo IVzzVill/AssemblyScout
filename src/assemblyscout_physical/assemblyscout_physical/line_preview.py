@@ -79,6 +79,7 @@ class LinePreview(Node):
         self.last_render_time = -math.inf
         self.ranges = None
         self.pose = None
+        self.odom_stopped = False
         self.pose_time = -math.inf
         self.create_subscription(Odometry, "/physical/odom", self.odometry, 1)
         self.cmd = self.create_publisher(Twist, '/physical/line/cmd_vel', 1)
@@ -190,6 +191,10 @@ class LinePreview(Node):
         q = message.pose.pose.orientation
         yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
         self.pose = (p.x, p.y, yaw)
+        velocity = message.twist.twist.linear.x
+        rotation = message.twist.twist.angular.z
+        self.odom_stopped = (math.isfinite(velocity) and math.isfinite(rotation)
+                             and abs(velocity) < .01 and abs(rotation) < .06)
         self.pose_time = time.monotonic()
 
     def stop(self):
@@ -231,7 +236,8 @@ class LinePreview(Node):
                                 all(.12 <= distance <= 2.0 for distance in self.ranges))
             linear, angular, label = self.control.step(now, self.reading, fresh, self.enabled, blocked, pose,
                                                        allow_obstacle_resume=clear_for_resume,
-                                                       search_clear=clear_for_resume if self.drive else True)
+                                                       search_clear=clear_for_resume if self.drive else True,
+                                                       base_stopped=self.odom_stopped and pose is not None)
         if self.control.station != previous_station:
             self.get_logger().info(f'Marca confirmada {self.control.station}/3.')
         if self.drive:
