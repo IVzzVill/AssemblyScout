@@ -34,7 +34,7 @@ class LinePreview(Node):
         self.declare_parameter('speed', 0.04)
         self.declare_parameter('station1_delay', 3.0)
         self.declare_parameter('station2_delay', 3.0)
-        self.declare_parameter('final_delay', 3.0)
+        self.declare_parameter('final_delay', 5.0)
         self.declare_parameter('station1_distance', 0.12)
         self.declare_parameter('station2_distance', 0.12)
         self.drive = self.get_parameter('drive').value
