@@ -24,6 +24,7 @@ class PhysicalEvasion:
         return self.phase != 'idle'
 
     def fail(self, reason):
+        self.clear_since = None
         self.phase = 'blocked'
         self.reason = reason
         return 0.0, 0.0, reason
@@ -40,7 +41,23 @@ class PhysicalEvasion:
 
     def step(self, now, pose, front, right, line_visible):
         if self.phase == 'blocked':
-            return 0.0, 0.0, self.reason
+            transient = self.reason in ('EVASION: OBSTACULO EN DESVIO',
+                                        'EVASION: CAMARA O SENSORES SIN DATOS',
+                                        'RUTA BLOQUEADA - ESPACIO INSUFICIENTE',
+                                        'EVASION: SIN ESPACIO A LA DERECHA',
+                                        'EVASION: OBSTACULO CERCANO')
+            clear = (transient and pose is not None and all(math.isfinite(v) for v in pose)
+                     and all(math.isfinite(v) and .15 <= v <= 2.0 for v in (front, right))
+                     and line_visible)
+            if not clear:
+                self.clear_since = None
+                return 0.0, 0.0, self.reason
+            if self.clear_since is None:
+                self.clear_since = now
+            if now-self.clear_since >= 1.5:
+                self.__init__()
+                return 0.0, 0.0, 'EVASION: RUTA RECUPERADA'
+            return 0.0, 0.0, 'EVASION: CONFIRMANDO RUTA LIBRE'
         if pose is None or not all(math.isfinite(v) for v in pose):
             return self.fail('EVASION: SIN ODOMETRIA')
         if not all(math.isfinite(v) and v > 0 for v in (front, right)):

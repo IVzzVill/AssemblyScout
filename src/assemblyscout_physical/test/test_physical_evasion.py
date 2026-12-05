@@ -33,6 +33,28 @@ def test_obstacle_and_stall_never_continue():
     assert ev.phase == 'blocked'
 
 
+def test_transient_block_recovers_without_restarting_mission():
+    ev = PhysicalEvasion()
+    ev.fail('EVASION: OBSTACULO EN DESVIO')
+    assert ev.step(0, (0, 0, 0), .3, .3, True)[:2] == (0, 0)
+    assert ev.step(1, (0, 0, 0), .3, .3, True)[:2] == (0, 0)
+    assert ev.active
+    assert ev.step(1.6, (0, 0, 0), .3, .3, True)[:2] == (0, 0)
+    assert not ev.active
+
+
+def test_recovery_does_not_assume_out_of_range_or_obstacle_is_clear():
+    for front, right, visible, pose in [(8.19, 8.19, True, (0, 0, 0)),
+                                       (.08, .3, True, (0, 0, 0)),
+                                       (.3, .3, False, (0, 0, 0)),
+                                       (.3, .3, True, None)]:
+        ev = PhysicalEvasion()
+        ev.fail('EVASION: OBSTACULO EN DESVIO')
+        ev.step(0, pose, front, right, visible)
+        ev.step(2, pose, front, right, visible)
+        assert ev.active
+
+
 def test_reacquire_search_is_bounded_and_stops_without_line():
     ev = PhysicalEvasion()
     ev.step(0, (0, 0, 0), .08, .4, True)
