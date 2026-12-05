@@ -5,7 +5,8 @@ hardware ya validado y deja la base detenida hasta recibir una orden del mando.
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+import os
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -13,24 +14,12 @@ from ament_index_python.packages import get_package_share_directory
 from pathlib import Path
 
 
-def generate_launch_description():
+def physical_nodes(context):
     ekf_config = str(
         Path(get_package_share_directory('assemblyscout_physical')) /
         'config' / 'physical_ekf.yaml'
     )
-    return LaunchDescription([
-        DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
-        DeclareLaunchArgument('use_ekf', default_value='true'),
-        DeclareLaunchArgument(
-            'c920_device',
-            default_value='/dev/video0',
-        ),
-        DeclareLaunchArgument(
-            'yuji_device',
-            default_value='/dev/video2',
-        ),
-        DeclareLaunchArgument('camera_framerate', default_value='15.0'),
-        DeclareLaunchArgument('web_port', default_value='8080'),
+    return [
         Node(
             package='assemblyscout_hardware',
             executable='esp32_bridge',
@@ -81,7 +70,7 @@ def generate_launch_description():
             parameters=[{
                 'camera_name': 'c920_navigation',
                 'frame_id': 'base_camera_link',
-                'video_device': LaunchConfiguration('c920_device'),
+                'video_device': os.path.realpath(LaunchConfiguration('c920_device').perform(context)),
                 'pixel_format': 'yuyv',
                 'image_width': 640,
                 'image_height': 480,
@@ -101,7 +90,7 @@ def generate_launch_description():
             parameters=[{
                 'camera_name': 'yuji_inspection',
                 'frame_id': 'inspection_camera_optical_link',
-                'video_device': LaunchConfiguration('yuji_device'),
+                'video_device': os.path.realpath(LaunchConfiguration('yuji_device').perform(context)),
                 'pixel_format': 'yuyv',
                 'image_width': 640,
                 'image_height': 480,
@@ -124,4 +113,16 @@ def generate_launch_description():
             }],
             output='screen',
         ),
+    ]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
+        DeclareLaunchArgument('use_ekf', default_value='true'),
+        DeclareLaunchArgument('c920_device', default_value='/dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920-video-index0'),
+        DeclareLaunchArgument('yuji_device', default_value='/dev/v4l/by-id/usb-Web_Camera_Web_Camera_202604081837-video-index0'),
+        DeclareLaunchArgument('camera_framerate', default_value='15.0'),
+        DeclareLaunchArgument('web_port', default_value='8080'),
+        OpaqueFunction(function=physical_nodes),
     ])

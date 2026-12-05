@@ -33,8 +33,9 @@ def arm_position_line(joint, degrees, sequence):
     """Devuelve una orden segura para una articulación física del brazo."""
     if joint not in ('turret', 'shoulder', 'elbow'):
         raise ValueError('Articulación de brazo no reconocida')
-    if not math.isfinite(degrees) or not 20.0 <= degrees <= 160.0:
-        raise ValueError('El ángulo físico del brazo debe estar entre 20 y 160 grados')
+    minimum = 10.0 if joint == 'turret' else 20.0
+    if not math.isfinite(degrees) or not minimum <= degrees <= 180.0:
+        raise ValueError(f'El ángulo físico de {joint} debe estar entre {minimum:g} y 180 grados')
     if sequence < 0:
         raise ValueError('La secuencia no puede ser negativa')
     return json.dumps({

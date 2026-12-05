@@ -43,7 +43,7 @@ class Esp32Bridge(Node):
         self.declare_parameter('odom_frame_id', 'odom')
         self.declare_parameter('base_frame_id', 'base_link')
         self.declare_parameter('enable_arm', True)
-        self.declare_parameter('turret_neutral_deg', 140.0)
+        self.declare_parameter('turret_neutral_deg', 90.0)
         self.declare_parameter('shoulder_neutral_deg', 120.0)
         self.declare_parameter('elbow_neutral_deg', 180.0)
         self.declare_parameter('turret_direction', 1.0)
@@ -125,7 +125,7 @@ class Esp32Bridge(Node):
         neutral = self.get_parameter(f'{joint}_neutral_deg').value
         direction = self.get_parameter(f'{joint}_direction').value
         degrees = neutral + direction * math.degrees(radians)
-        degrees = max(20.0, min(160.0, degrees))
+        degrees = max(10.0 if joint == 'turret' else 20.0, min(180.0, degrees))
         self.sequence += 1
         line = arm_position_line(joint, degrees, self.sequence)
         self.last_wire_line = line

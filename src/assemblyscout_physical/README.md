@@ -1,55 +1,123 @@
 # Robot físico
 
-Este paquete no participa en la simulación. Reúne los componentes comprobados
-en la Raspberry Pi: ESP32, mando PS4, cámaras C920 y Yuji, visor web y el
-puente del brazo físico. No inicia Gazebo, RViz ni la autonomía completa.
+Esta sección es independiente de Gazebo. Hay dos lanzamientos: **manual con
+PS4** y **autónomo con dos cámaras**. No deben ejecutarse a la vez: comparten
+las cámaras y el puerto serial de la ESP32. La simulación tiene sus propios
+paquetes y su launch está documentado en el README principal.
 
-## Arranque
+## Preparación en Raspberry Pi
 
-En la Raspberry Pi:
+El despliegue en Raspberry Pi aún debe validarse con el robot. Se requiere
+Ubuntu 24.04, ROS 2 Jazzy, conexión de red y una sesión gráfica para las
+ventanas del modo autónomo. En SSH sin escritorio ni pantalla no se verán.
+La ESP32 mantiene su firmware al desconectarse: clonar el repositorio no lo
+instala ni lo actualiza.
+
+La primera vez, clona el repositorio **solo si la carpeta aún no existe**:
 
 ```bash
-cd ~/AssemblyScout
+git clone https://github.com/IVzzVill/AssemblyScout.git ~/assemblyscout_ws
+cd ~/assemblyscout_ws
+```
+
+Si ya existe el clon, revisa `git status` antes de `git pull`; conserva tus
+cambios locales. Instala las herramientas de ROS/colcon y dependencias del
+proyecto con `rosdep` (requiere red y contraseña de sudo):
+
+```bash
+source /opt/ros/jazzy/setup.bash
+sudo apt update
+sudo apt install -y python3-colcon-common-extensions python3-rosdep v4l-utils
+rosdep update
+rosdep install --from-paths src/assemblyscout_hardware src/assemblyscout_physical src/assemblyscout_autonomy src/assemblyscout_teleop --ignore-src -r -y
+colcon build --packages-up-to assemblyscout_physical --symlink-install
+source install/setup.bash
+```
+
+Si `rosdep update` indica que no está inicializado, ejecutar una sola vez
+`sudo rosdep init` y repetir `rosdep update`. Si `rosdep install` muestra
+dependencias sin resolver, resolverlas antes de compilar. Para el visor
+opcional `rqt_image_view`, instalar `ros-jazzy-rqt-image-view`.
+
+## Conexiones y dispositivos
+
+Conectar C920, Yuji y ESP32 por USB. Encender las fuentes de motores y servos
+según la prueba y mantener GND común. La ESP32 puede ordenar HOME al reiniciar:
+dejar libre el recorrido. La C920 es para la línea y la Yuji para la pieza.
+
+```bash
+v4l2-ctl --list-devices
+ls -l /dev/v4l/by-id/
+ls -l /dev/serial/by-id/
+```
+
+Ambos launches usan por defecto los identificadores USB de las cámaras usadas
+en desarrollo y `/dev/ttyUSB0` para la ESP32. Los identificadores pueden cambiar
+en otra cámara o puerto: comprobarlos en la Raspberry. Si el puerto serial no se
+abre por permisos, identificar su grupo con `ls -l /dev/ttyUSB0` y configurar el
+acceso de la cuenta a ese grupo; volver a iniciar sesión después del cambio.
+
+## Modo manual: PS4 y calibrador
+
+```bash
+cd ~/assemblyscout_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 ros2 launch assemblyscout_physical physical_robot.launch.py
 ```
 
-El launch inicia el puente serial del ESP32, el filtro EKF de `robot_localization`,
-teleoperación PS4, las dos cámaras USB y `web_video_server`. La base permanece
-detenida hasta recibir una orden del mando; además, el watchdog del ESP32 detiene
-motores si la comunicación se interrumpe.
+Inicia el puente ESP32, mando PS4, EKF, dos cámaras y servidor de video. El
+robot recibe órdenes del mando: dejarlo en reposo al arrancar. Para cambiar
+dispositivos se pueden pasar `serial_port:=/dev/ttyUSB0`,
+`c920_device:=/dev/videoX` y `yuji_device:=/dev/videoY`, sustituyendo X e Y
+por los dispositivos comprobados. Para omitir EKF usar `use_ekf:=false`.
 
-Instala una vez el filtro en cada equipo físico:
+En otra terminal, con el lanzamiento abierto, iniciar el calibrador:
 
 ```bash
-sudo apt update
-sudo apt install -y ros-jazzy-robot-localization
+cd ~/assemblyscout_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 run assemblyscout_hardware arm_calibrator
 ```
 
-## Tópicos y visor
-
-| Componente | Tópico ROS | Uso |
-|---|---|---|
-| C920 | `/assemblyscout/base/camera/image` | Navegación |
-| Yuji | `/assemblyscout/arm/camera/image` | Inspección |
-| ESP32 | `/physical/esp32_state` | Encoders, distancias e IMU cruda |
-| IMU BMI270 | `/imu/data` | Aceleración y velocidad angular |
-| Odometría de encoders | `/physical/odom` | Fuente de avance y giro de ruedas |
-| Odometría filtrada | `/odometry/filtered` | Fusión oficial de encoders y BMI270 |
-
-Las imágenes se ven desde otro equipo de la red:
+Escribir `t 90`, `h 120`, `c 180`, `estado` o `salir`. Los valores mostrados
+son órdenes, no posiciones medidas. HOME: torreta 90°, hombro 120°, codo 180°.
+El launch no abre automáticamente el calibrador. En la red local, el servidor
+de video expone los temas de cámara en el puerto 8080:
 
 ```text
 http://<IP_RASPBERRY>:8080/stream_viewer?topic=/assemblyscout/base/camera/image
 http://<IP_RASPBERRY>:8080/stream_viewer?topic=/assemblyscout/arm/camera/image
 ```
 
-## Estado físico
+## Modo autónomo: prueba física
 
-Funcionan la comunicación Raspberry–ESP32, motores, mando PS4, encoders, IMU
-BMI270, la odometría fusionada con el EKF estándar, C920, Yuji y el envío de
-posiciones a los tres MG995. Los sensores frontal y derecho reportan distancia;
-el izquierdo no forma parte del alcance físico. Quedan pendientes la captura
-persistentemente asociada a inspecciones físicas y la autonomía completa sobre
-el robot real.
+```bash
+cd ~/assemblyscout_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch assemblyscout_physical line_follow.launch.py drive:=true
+```
+
+Abre las ventanas C920 y Yuji, el puente y el control de ruta; arranca pausado.
+Espacio inicia/pausa, R reinicia la lógica y Q cierra. R no mueve el brazo a
+HOME. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
+`yuji_device:=/dev/videoY` y `serial_port:=/dev/ttyUSB0`.
+
+El seguimiento está probado en la computadora. La primera marca ejecuta el
+avance ajustado de 3 s; la segunda se detiene al detectarla y necesita ajuste
+físico de posición. Las dos celdas usan la pose 10° / 90° / 160°, guardan foto
+local en `~/Downloads` y regresan a HOME. La tercera marca ordena giro a la
+derecha de 90°. La segunda inspección, el recorrido completo y el giro aún
+necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
+reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
+`drive:=true` solo se muestra la C920 y no se abre el puente.
+
+La cámara, sensores frontal/derecho y odometría pueden detener la prueba si
+faltan datos. El giro y las posiciones se estiman: no hay sensores de posición
+en los servos. Hacer las primeras pruebas con espacio libre y vigilar el brazo.
+
+La evasión física, clasificación de piezas, envío de fotos entre equipos y el
+agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
+Raspberry para los dos lanzamientos actuales.

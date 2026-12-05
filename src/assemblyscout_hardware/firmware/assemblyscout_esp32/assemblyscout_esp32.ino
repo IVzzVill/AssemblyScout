@@ -41,12 +41,14 @@ constexpr uint8_t SERVO_TURRET = 16;
 constexpr uint8_t SERVO_SHOULDER = 17;
 constexpr uint8_t SERVO_ELBOW = 5;
 constexpr float SERVO_MIN_DEG = 20.0f;
+constexpr float TURRET_MIN_DEG = 10.0f;
 constexpr float SERVO_MAX_DEG = 180.0f;
 constexpr uint16_t SERVO_MIN_US = 600;
 constexpr uint16_t SERVO_MAX_US = 2400;
-constexpr float TURRET_NEUTRAL_DEG = 140.0f;
+constexpr float TURRET_NEUTRAL_DEG = 90.0f;
 constexpr float SHOULDER_NEUTRAL_DEG = 120.0f;
 constexpr float ELBOW_NEUTRAL_DEG = 180.0f;
+constexpr float SERVO_SPEED_DEG_PER_SEC = 15.0f;
 // Prueba temporal: habilita 1500 us en P13 incluso sin ROS. Desactivar tras
 // comprobar la señal y antes de operar el brazo normalmente.
 constexpr bool TURRET_OUTPUT_DIAGNOSTIC = false;
@@ -78,6 +80,10 @@ bool imuReady = false;
 float turretTargetDeg = -1.0f;
 float shoulderTargetDeg = -1.0f;
 float elbowTargetDeg = -1.0f;
+float turretCommandDeg = TURRET_NEUTRAL_DEG;
+float shoulderCommandDeg = SHOULDER_NEUTRAL_DEG;
+float elbowCommandDeg = ELBOW_NEUTRAL_DEG;
+unsigned long lastServoUpdateMs = 0;
 
 // Canales LEDC dedicados para los servos. Los motores usan 14 y 15.
 constexpr uint8_t SERVO_TURRET_CHANNEL = 2;
@@ -172,11 +178,31 @@ void writeServoPulseUs(uint8_t pin, uint16_t pulseUs) {
 }
 
 void setServoDegrees(uint8_t pin, float degrees) {
-  const float safeDegrees = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
+  const float safeDegrees = constrain(degrees, pin == SERVO_TURRET ? TURRET_MIN_DEG : SERVO_MIN_DEG, SERVO_MAX_DEG);
   const float fraction = safeDegrees / 180.0f;
   const uint16_t pulseUs = SERVO_MIN_US + static_cast<uint16_t>(
       fraction * (SERVO_MAX_US - SERVO_MIN_US));
   writeServoPulseUs(pin, pulseUs);
+}
+
+void advanceServo(uint8_t pin, float &current, float target, float maxStep) {
+  const float difference = target - current;
+  if (fabsf(difference) < 0.001f) return;
+  current += constrain(difference, -maxStep, maxStep);
+  setServoDegrees(pin, current);
+}
+
+void updateServos() {
+  if (TURRET_PIN_DC_TEST || TURRET_OUTPUT_DIAGNOSTIC) return;
+  const unsigned long now = millis();
+  const unsigned long elapsed = now - lastServoUpdateMs;
+  if (elapsed < 20) return;
+  lastServoUpdateMs = now;
+  // Limitar el paso también ante demoras del bucle o del bus de sensores.
+  const float maxStep = SERVO_SPEED_DEG_PER_SEC * min(elapsed, 100UL) / 1000.0f;
+  advanceServo(SERVO_TURRET, turretCommandDeg, turretTargetDeg, maxStep);
+  advanceServo(SERVO_SHOULDER, shoulderCommandDeg, shoulderTargetDeg, maxStep);
+  advanceServo(SERVO_ELBOW, elbowCommandDeg, elbowTargetDeg, maxStep);
 }
 
 bool readJsonFloat(const char *line, const char *key, float &result) {
@@ -194,13 +220,10 @@ void processCommand(const char *line) {
     float degrees = 0.0f;
     if (!readJsonFloat(line, "\"degrees\"", degrees)) return;
     if (strstr(line, "\"joint\":\"turret\"") != nullptr) {
-      setServoDegrees(SERVO_TURRET, degrees);
-      turretTargetDeg = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
+      turretTargetDeg = constrain(degrees, TURRET_MIN_DEG, SERVO_MAX_DEG);
     } else if (strstr(line, "\"joint\":\"shoulder\"") != nullptr) {
-      setServoDegrees(SERVO_SHOULDER, degrees);
       shoulderTargetDeg = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
     } else if (strstr(line, "\"joint\":\"elbow\"") != nullptr) {
-      setServoDegrees(SERVO_ELBOW, degrees);
       elbowTargetDeg = constrain(degrees, SERVO_MIN_DEG, SERVO_MAX_DEG);
     }
     return;
@@ -361,6 +384,7 @@ void setup() {
   setupSensors();
   setupImu();
   lastCommandMs = millis();
+  lastServoUpdateMs = millis();
 }
 
 void loop() {
@@ -386,6 +410,7 @@ void loop() {
     lastTurretDiagnosticMs = millis();
   }
 
+  updateServos();
   if (millis() - lastCommandMs > COMMAND_TIMEOUT_MS) stopMotors();
   if (millis() - lastTelemetryMs >= TELEMETRY_PERIOD_MS) {
     publishState();

@@ -18,27 +18,91 @@ def test_turns_toward_line():
     assert LineControl().step(0, reading(offset=0.5), True, True)[1] < 0
 
 
-def test_two_stations_and_persistent_red_not_counted_twice():
-    ctl = LineControl(delays=(0.4, 0.3), dwell=0.3)
-    for tick in range(25):
-        ctl.step(tick * 0.1, reading(True), True, True)
-    assert ctl.station == 1 and ctl.phase == 'ruta'
-    for tick in range(25, 40):
-        ctl.step(tick * 0.1, reading(), True, True)
-    for tick in range(40, 55):
-        ctl.step(tick * 0.1, reading(True), True, True)
-    assert ctl.station == 2 and ctl.phase == 'fin'
-    assert ctl.step(6, reading(), True, True)[:2] == (0, 0)
-
-
-def test_countdown_pauses_on_loss_of_line():
+def marker_control():
     ctl = LineControl()
-    for tick in range(10):
-        ctl.step(tick * 0.1, reading(True), True, True)
+    ctl.step(0, reading(True), True, True)
+    for tick in range(1, 55):
+        ctl.step(tick * .1, reading(True), True, True)
+    assert ctl.phase == 'parada'
+    return ctl
+
+
+def test_red_starts_countdown_without_blue_or_odometry():
+    ctl = LineControl()
+    data = {'marca_estacion_roja': True}
+    assert ctl.step(0, data, True, True)[0] > 0
+    assert ctl.phase == 'conteo' and ctl.station == 1
+
+
+def test_obstacle_during_countdown_stops():
+    ctl = LineControl()
+    ctl.step(0, reading(True), True, True)
+    assert ctl.step(.1, reading(), True, True, obstacle=True)[:2] == (0, 0)
+    assert ctl.step(.2, reading(), True, True)[:2] == (0, 0)
+
+
+def test_interruption_retains_cause_after_recovery():
+    for fresh, enabled, blocked, reason in [
+        (False, True, False, 'SIN IMAGEN'),
+        (True, False, False, 'PAUSA'),
+        (True, True, 'SENSORES SIN DATOS', 'SENSORES SIN DATOS'),
+        (True, True, 'OBSTACULO FRENTE', 'OBSTACULO FRENTE'),
+    ]:
+        ctl = LineControl()
+        ctl.step(0, reading(True), True, True)
+        ctl.step(.1, reading(), fresh, enabled, blocked)
+        v, w, label = ctl.step(.2, reading(), True, True)
+        assert (v, w) == (0, 0) and reason in label
+
+
+def test_image_loss_waits_and_resumes_countdown_only_on_request():
+    ctl = LineControl()
+    ctl.step(0, reading(True), True, True)
+    ctl.step(.1, reading(), True, True)
     elapsed = ctl.elapsed
-    for tick in range(10, 100):
-        assert ctl.step(tick * 0.1, {}, True, True)[:2] == (0, 0)
-    assert ctl.elapsed == elapsed and ctl.phase == 'conteo'
+    assert ctl.step(.2, {}, False, True)[:2] == (0, 0)
+    assert ctl.step(5, reading(), True, True)[:2] == (0, 0)
+    assert ctl.elapsed == elapsed
+    assert ctl.resume_image_interruption()
+    assert ctl.step(5.1, reading(), True, True)[0] > 0
+    assert ctl.elapsed == elapsed
+    ctl.step(5.2, reading(), True, True, 'OBSTACULO FRENTE')
+    assert not ctl.resume_image_interruption()
+
+
+def test_station_waits_for_manual_resume():
+    ctl = marker_control()
+    for t in range(1, 101):
+        assert ctl.step(.5+t*.1, reading(True), True, True, pose=(.12, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'parada'
+    assert ctl.resume_station() and ctl.phase == 'ruta'
+    for t in range(101, 115):
+        ctl.step(.5+t*.1, reading(True), True, True, pose=(.12, 0, 0))
+    assert ctl.station == 1
+    ctl.station = 2
+    ctl.phase = 'parada'
+    assert ctl.resume_station() and ctl.phase == 'ruta'
+
+
+def test_third_marker_turns_in_place_and_stops_at_90():
+    ctl = LineControl(turn_direction=-1)
+    ctl.station = 2
+    assert ctl.step(0, reading(True), True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'giro_final' and ctl.station == 3
+    assert ctl.step(.1, reading(True), True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(.2, reading(True), True, True, pose=(0, 0, -.4)) == (0, -.22, 'GIRANDO 90 GRADOS')
+    assert ctl.step(.3, reading(True), True, True, pose=(0, 0, -1.56))[:2] == (0, 0)
+    assert ctl.phase == 'fin'
+
+
+def test_final_turn_stops_if_orientation_lost_or_wrong_way():
+    for bad_pose in (None, (0, 0, .2), (.09, 0, 0)):
+        ctl = LineControl()
+        ctl.station = 2
+        ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+        ctl.step(.1, reading(True), True, True, pose=(0, 0, 0))
+        assert ctl.step(.2, reading(True), True, True, pose=bad_pose)[:2] == (0, 0)
+        assert ctl.turn_failed
 
 
 def armed():

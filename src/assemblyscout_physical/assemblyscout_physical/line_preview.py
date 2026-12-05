@@ -2,33 +2,58 @@
 import json
 import math
 import time
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
 import cv2
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from cv_bridge import CvBridge
 from geometry_msgs.msg import Twist
 from sensor_msgs.msg import Image
 from nav_msgs.msg import Odometry
-from std_msgs.msg import String
+from std_msgs.msg import Float64, String
 from assemblyscout_autonomy.line_vision import analyze_frame
 from .line_control import LineControl
+from .station_arm import INSPECTION_WAIT_SECONDS, HomeSequence, StationArm, capture_due, cell_offsets
 
 
 class LinePreview(Node):
     def __init__(self):
         super().__init__('physical_line_preview')
         self.declare_parameter('drive', False)
+        self.declare_parameter('auto_inspection', False)
+        self.declare_parameter('final_turn_direction', -1)
         self.declare_parameter('speed', 0.04)
-        self.declare_parameter('station1_delay', 5.0)
+        self.declare_parameter('station1_delay', 3.0)
         self.declare_parameter('station2_delay', 3.0)
+        self.declare_parameter('station1_distance', 0.12)
+        self.declare_parameter('station2_distance', 0.12)
         self.drive = self.get_parameter('drive').value
+        self.auto_inspection = self.get_parameter('auto_inspection').value
         speed = float(self.get_parameter('speed').value)
         delays = tuple(float(self.get_parameter(k).value) for k in ('station1_delay', 'station2_delay'))
+        distances = tuple(float(self.get_parameter(k).value) for k in ('station1_distance', 'station2_distance'))
         if not math.isfinite(speed) or not 0 < speed <= 0.085 or not all(math.isfinite(d) and d > 0 for d in delays):
             raise ValueError('Velocidad: 0 < speed <= 0.085; tiempos positivos y finitos.')
-        self.control = LineControl(speed, delays)
+        if not all(math.isfinite(d) and 0.0 < d <= 0.3 for d in distances):
+            raise ValueError('Distancias deben estar entre 0 y 0.3 m.')
+        direction = self.get_parameter('final_turn_direction').value
+        if direction not in (-1, 1):
+            raise ValueError('final_turn_direction debe ser 1 o -1')
+        self.control = LineControl(speed, delays, distances=distances, turn_direction=direction)
+        self.station_arm = StationArm()
+        self.inspection_frame = None
+        self.inspection_time = -math.inf
+        self.arm_started = None
+        self.photo_saved = False
+        self.capture_attempted = False
+        self.photo_message = ''
+        self.photo_at = None
+        self.home_at = None
+        self.home_sequence = HomeSequence()
         self.enabled = not self.drive
         self.bridge = CvBridge()
         self.frame = self.debug = None
@@ -39,9 +64,18 @@ class LinePreview(Node):
         self.pose_time = -math.inf
         self.create_subscription(Odometry, "/physical/odom", self.odometry, 1)
         self.cmd = self.create_publisher(Twist, '/physical/line/cmd_vel', 1)
+        self.arm_cmd = {joint: self.create_publisher(
+            Float64, f'/assemblyscout/arm/{joint}_position', 10)
+            for joint in ('turret', 'shoulder', 'elbow')}
         self.status = self.create_publisher(String, '/physical/line/status', 10)
         self.images = self.create_publisher(Image, '/physical/line/debug_image', 1)
-        self.create_subscription(Image, '/assemblyscout/base/camera/image', self.image, qos_profile_sensor_data)
+        camera_qos = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                                reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.create_subscription(Image, '/assemblyscout/base/camera/image', self.image, camera_qos)
+        if self.drive:
+            self.create_subscription(Image, '/assemblyscout/arm/camera/image', self.inspection_image, camera_qos)
+            cv2.namedWindow('Yuji - Inspeccion', cv2.WINDOW_NORMAL)
+            cv2.resizeWindow('Yuji - Inspeccion', 640, 480)
         self.create_subscription(String, '/physical/esp32_state', self.state, 10)
         cv2.namedWindow('AssemblyScout - Cinta real', cv2.WINDOW_NORMAL)
         cv2.resizeWindow('AssemblyScout - Cinta real', 1280, 580)
@@ -50,12 +84,43 @@ class LinePreview(Node):
     def image(self, message):
         try:
             frame = self.bridge.imgmsg_to_cv2(message, 'bgr8')
+            # El detector se calibró en 640x480; escalar conserva sus umbrales
+            # mientras reduce a una cuarta parte los datos de cámara en ROS.
+            if frame.shape[:2] != (480, 640):
+                frame = cv2.resize(frame, (640, 480), interpolation=cv2.INTER_LINEAR)
             reading, debug = analyze_frame(frame, return_debug=True)
             self.frame, self.debug, self.reading = frame, debug, reading
             self.image_time = time.monotonic()
         except Exception as error:
             self.image_time = -math.inf
             self.get_logger().warning(str(error))
+
+    def inspection_image(self, message):
+        try:
+            self.inspection_frame = self.bridge.imgmsg_to_cv2(message, 'bgr8')
+            self.inspection_time = time.monotonic()
+        except Exception as error:
+            self.inspection_time = -math.inf
+            self.get_logger().warning(f'Yuji: {error}')
+
+    def save_inspection(self, now):
+        if self.inspection_frame is None or now-self.inspection_time > 0.5:
+            self.photo_message = 'SIN IMAGEN YUJI RECIENTE'
+            return False
+        path = Path.home() / 'Downloads' / f'inspeccion_celda{self.control.station}_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:6]}.png'
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not cv2.imwrite(str(path), self.inspection_frame):
+                raise OSError('No se pudo escribir la imagen')
+        except (OSError, cv2.error) as error:
+            self.photo_message = 'ERROR AL GUARDAR FOTO'
+            self.get_logger().error(str(error))
+            return False
+        self.photo_saved = True
+        self.photo_at = now
+        self.photo_message = 'FOTO GUARDADA EN DESCARGAS'
+        self.get_logger().info(f'Foto guardada: {path}')
+        return True
 
     def state(self, message):
         try:
@@ -79,12 +144,66 @@ class LinePreview(Node):
 
     def tick(self):
         now = time.monotonic()
-        blocked = self.drive and (now-self.state_time > 0.5 or self.ranges is None or min(self.ranges) < 0.09)
+        blocked = False
+        if self.drive:
+            if now-self.state_time > 0.5 or self.ranges is None:
+                blocked = 'SENSORES SIN DATOS'
+            elif self.ranges[0] < 0.09:
+                blocked = 'OBSTACULO FRENTE'
+            elif self.ranges[1] < 0.09:
+                blocked = 'OBSTACULO DERECHA'
         linear, angular, label = self.control.step(now, self.reading, now-self.image_time <= 0.5, self.enabled, blocked, self.pose if now-self.pose_time <= 0.3 else None)
         if self.drive:
             command = Twist()
             command.linear.x, command.angular.z = linear, angular
             self.cmd.publish(command)
+        if self.station_arm.should_send(
+                self.drive and self.auto_inspection, self.enabled, self.control.phase, self.control.station,
+                blocked, now-self.image_time <= 0.5,
+                all(pub.get_subscription_count() > 0 for pub in self.arm_cmd.values())):
+            for joint, offset in cell_offsets(self.control.station).items():
+                self.arm_cmd[joint].publish(Float64(data=offset))
+            self.station_arm.sent = True
+            self.arm_started = now
+            self.get_logger().info(f'Orden enviada: celda {self.control.station}, torreta 10, hombro 90, codo 160 grados.')
+        if capture_due(now, self.arm_started, self.station_arm.sent, self.capture_attempted,
+                       self.drive and self.auto_inspection and self.enabled and self.control.phase == 'parada'
+                       and self.control.station in (1, 2) and not blocked):
+            self.capture_attempted = True
+            self.save_inspection(now)
+        home_permitted = (self.drive and self.auto_inspection and self.enabled and self.control.phase == 'parada'
+                          and self.control.station in (1, 2) and self.photo_at is not None
+                          and not blocked and all(pub.get_subscription_count() > 0
+                                                  for pub in self.arm_cmd.values()))
+        joint = self.home_sequence.next_joint(now, home_permitted)
+        if joint is not None:
+            self.arm_cmd[joint].publish(Float64(data=0.0))
+            self.home_at = now
+            self.get_logger().info(f'Orden HOME enviada a {joint}.')
+        if (self.drive and self.auto_inspection and self.enabled and self.control.phase == 'parada'
+                and self.control.station in (1, 2) and self.photo_saved
+                and self.home_sequence.ready(now) and not blocked
+                and now-self.image_time <= 0.5
+                and all(pub.get_subscription_count() > 0 for pub in self.arm_cmd.values())):
+            self.control.resume_station()
+            self.station_arm = StationArm()
+            self.home_sequence = HomeSequence()
+            self.arm_started = self.photo_at = self.home_at = None
+            self.photo_saved = self.capture_attempted = False
+            self.photo_message = ''
+            self.get_logger().info('Inspeccion terminada; continuando ruta.')
+        if self.drive and self.control.phase == 'parada' and self.control.station in (1, 2):
+            if not self.auto_inspection:
+                label = 'CELDA 1: AJUSTE MANUAL - BASE DETENIDA'
+            elif not self.station_arm.sent:
+                label = 'CELDA 1: ESPERANDO BRAZO / SENSORES'
+            elif self.photo_at is None:
+                label = ('FOTO FALLIDA - ENTER PARA REINTENTAR' if self.capture_attempted else
+                         f'CELDA {self.control.station}: FOTO EN {max(0, INSPECTION_WAIT_SECONDS-(now-self.arm_started)):.1f} s')
+            elif not self.home_sequence.ready(now):
+                label = 'REGRESO A HOME POR ARTICULACIONES'
+            else:
+                label = 'HOME ORDENADO - ESPERANDO CONDICIONES'
         self.status.publish(String(data=json.dumps({'estado': label, 'celda': self.control.station, 'velocidad': linear, 'giro': angular, 'motores': self.drive and self.enabled})))
         if self.frame is None:
             display = np.zeros((480, 1280, 3), dtype=np.uint8)
@@ -94,16 +213,46 @@ class LinePreview(Node):
         mode = 'FISICO' if self.drive else 'SOLO VISION (sin motores)'
         cv2.putText(banner, f'{mode} | {label}', (12, 25), 0, 0.65, (0, 255, 255), 2)
         cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa/inicio | R: reiniciar | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
-        cv2.putText(banner, 'Verde: cinta azul aceptada. Rojo: marca cercana. Paradas de prueba: 7 s; aun sin inspeccion del brazo.', (12, 83), 0, 0.52, (255, 255, 255), 1)
+        hint = ('Ciclo aprox. 21 s: foto, HOME y ruta automatica.' if self.auto_inspection
+                else 'Ajusta el brazo con arm_calibrator; Espacio reanuda la ruta.')
+        cv2.putText(banner, self.photo_message or hint, (12, 83), 0, 0.52, (255, 255, 255), 1)
         display = np.vstack((display, banner))
         cv2.imshow('AssemblyScout - Cinta real', display)
-        self.images.publish(self.bridge.cv2_to_imgmsg(display, 'bgr8'))
+        if self.drive:
+            yuji = (np.zeros((240, 320, 3), dtype=np.uint8) if self.inspection_frame is None
+                    else self.inspection_frame.copy())
+            age = '' if self.arm_started is None else f'{now-self.arm_started:.1f} s desde orden'
+            cv2.putText(yuji, age, (5, 20), 0, 0.45, (0, 255, 255), 1)
+            cv2.imshow('Yuji - Inspeccion', yuji)
+        if self.images.get_subscription_count():
+            self.images.publish(self.bridge.cv2_to_imgmsg(display, 'bgr8'))
         key = cv2.waitKey(1) & 255
         if key == ord(' ') :
-            self.enabled = not self.enabled
+            if self.control.cross_failed and self.control.cross_reason == 'SIN IMAGEN' and self.enabled:
+                if now-self.image_time <= 0.5:
+                    self.control.resume_image_interruption()
+            elif (self.control.phase == 'parada' and self.enabled and not blocked
+                  and now-self.image_time <= 0.5 and
+                  (not self.auto_inspection or (self.station_arm.sent and self.photo_saved
+                                                 and self.home_sequence.ready(now)))):
+                self.control.resume_station()
+            elif self.control.phase == 'parada' and self.enabled:
+                pass
+            else:
+                self.enabled = not self.enabled
             self.stop()
+        elif key in (10, 13) and self.drive and self.control.phase == 'parada' and self.control.station in (1, 2) and self.capture_attempted and not self.photo_saved:
+            self.save_inspection(now)
         elif key in (ord('r'), ord('R')):
             self.control.reset()
+            self.station_arm = StationArm()
+            self.arm_started = None
+            self.photo_saved = False
+            self.capture_attempted = False
+            self.photo_message = ''
+            self.photo_at = None
+            self.home_at = None
+            self.home_sequence = HomeSequence()
             self.enabled = not self.drive
             self.stop()
         elif key in (ord('q'), ord('Q'), 27) or cv2.getWindowProperty('AssemblyScout - Cinta real', cv2.WND_PROP_VISIBLE) < 1:

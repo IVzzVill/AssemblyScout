@@ -116,7 +116,7 @@ La clasificación de la simulación usa colores para que el resultado sea
 repetible. Qwen complementa el reporte con una conclusión en lenguaje natural,
 pero no sustituye la clasificación registrada.
 
-## Integración física — avance del 3 de diciembre de 2026
+## Integración física — avance del 4 de diciembre de 2026
 
 **Seguimiento físico implementado; misión completa de inspección en integración.**
 El seguimiento de cinta azul se probó en el robot. La búsqueda en abanico y la
@@ -129,13 +129,13 @@ queda validar sus límites y calibración en el montaje real.
 | C920 | Seguimiento azul y detección de marcas rojas |
 | Encoders + BMI270 | Giro combinado en el launch de seguimiento |
 | Sensores frontal y derecho | Parada por proximidad o pérdida de telemetría válida |
-| Brazo MG995 | HOME del firmware: torreta 140°, hombro 120°, codo 180° |
-| Inspección automática | Pendiente: poses, transiciones, captura y coordinación |
+| Brazo MG995 | HOME del firmware: torreta 90°, hombro 120°, codo 180° |
+| Inspección automática | Primera celda probada; segunda celda y giro final pendientes de prueba física |
 | Raspberry + computadora | Distribución prevista; despliegue completo pendiente |
 
 ### Qué conectar y encender
 
-1. Conectar ESP32 por USB y C920 a la computadora con ROS 2 Jazzy.
+1. Conectar ESP32, C920 y Yuji por USB al equipo con ROS 2 Jazzy.
 2. Encender la alimentación de motores para probar movimiento. Mantener GND común.
 3. La alimentación regulada de servos es independiente. Al energizar/reiniciar,
    el brazo puede ir a HOME; dejar libre su recorrido.
@@ -156,16 +156,27 @@ cargar para cada arranque de ROS. Este seguimiento no requiere Ollama ni Raspber
 
 ### Pendientes para reproducir la misión de simulación
 
-- Definir y validar poses de inspección y movimientos del brazo por estación.
-- Coordinar detención, pose, captura, retorno a HOME y continuación del recorrido.
+- Pose elegida para **ambas celdas**: torreta 10°, hombro 90°, codo 160°.
+  Las dos celdas usan la secuencia automática; la segunda requiere prueba física.
+  Para ajuste manual de celda 1 iniciar con `auto_inspection:=false`.
+- La ventana Yuji muestra el tiempo desde que se ordenó la pose. La captura se
+  intenta automáticamente 8 segundos después y guarda una foto en `~/Downloads`.
+  Tras la captura se ordena HOME en secuencia: torreta, hombro y codo, con
+  esperas estimadas de 13 segundos en total. El ciclo completo dura unos 21 s
+  desde la orden de pose si todo funciona sin interrupciones. Luego continúa si hay imagen
+  y sensores válidos. Si falla la captura, la base espera y Enter reintenta.
+  No hay medición real de ángulos: los tiempos requieren validación física.
+- Validar el ciclo de la segunda celda, los ángulos reales y el giro final.
 - Adaptar y validar evasión física; hoy el seguimiento detiene ante obstáculos.
-- Guardar capturas con identificador y estación; enviarlas con reintentos desde
+- Enviar capturas con reintentos desde
   Raspberry a la computadora para análisis y reportes.
 - Preparar el launch de escritorio con agente, chat y botón de último reporte.
 - Desplegar en Raspberry, configurar dispositivos y probar la misión completa.
 
 La arquitectura prevista mantiene Ollama y reportes en la computadora; la
 Raspberry ejecutará control y captura. El envío por SSH/SFTP aún no está integrado.
+La [guía física](src/assemblyscout_physical/README.md) incluye instalación en
+Raspberry, dispositivos, modo manual con PS4 y modo automático.
 
 ### Prueba física de seguimiento de cinta (C920)
 
@@ -199,14 +210,19 @@ El puente usa un tópico exclusivo para esta prueba y no arranca el control PS4.
 No ejecutar simultáneamente `physical_robot.launch.py`.
 
 - Sigue azul con corrección de giro limitada. Si pierde cinta cercana o imagen, se detiene.
-- Primera marca roja: sigue durante 5 s de avance solicitado y para 7 s.
-- Segunda marca: sigue 3 s, para 7 s y termina. Los tiempos se ajustan con
-  `station1_delay:=5.0 station2_delay:=3.0`; no equivalen a distancia medida.
+- Al detectar la primera marca roja cercana, avanza hasta 3 segundos a velocidad
+  reducida y realiza la inspección. Es un tiempo de prueba, no una distancia
+  garantizada; se detiene antes si pierde la cinta demasiado tiempo o detecta
+  un obstáculo. En la segunda marca se detiene al detectarla e inspecciona.
 - Una marca persistente no cuenta dos veces; requiere desaparecer antes de rearmarse.
 - En movimiento exige telemetría reciente y lecturas válidas de frente/derecha;
   se detiene si alguna es menor a 0.09 m.
-- Estas paradas son de prueba: no ejecutan inspecciones del brazo ni reportes.
-  El firmware puede llevar los servos a su HOME al reiniciarse la ESP32.
+- Las dos primeras paradas ordenan la pose, guardan una foto en Descargas y
+  regresan a HOME. La tercera detiene y gira 90° en su eje, hacia la derecha
+  por defecto; `final_turn_direction:=1` selecciona izquierda. El giro termina
+  si falla la odometría, hay obstáculo o se excede el tiempo o desplazamiento.
+  Las fotos son de prueba y aún no generan reportes. El firmware puede llevar
+  los servos a su HOME al reiniciarse la ESP32.
 - No detecta bordes de mesa: probar primero la visión sobre la mesa y el movimiento
   sobre el suelo, con espacio alrededor y acceso inmediato a la alimentación.
 

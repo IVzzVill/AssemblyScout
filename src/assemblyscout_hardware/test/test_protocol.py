@@ -25,7 +25,16 @@ def test_arm_command_uses_one_named_safe_joint():
 
 def test_arm_command_rejects_unsafe_angle():
     with pytest.raises(ValueError):
-        arm_position_line('elbow', 180.0, 1)
+        arm_position_line('elbow', 181.0, 1)
+
+
+def test_arm_allows_confirmed_station_angle():
+    assert json.loads(arm_position_line('turret', 170.0, 1))['degrees'] == 170.0
+    assert json.loads(arm_position_line('turret', 10.0, 1))['degrees'] == 10.0
+    with pytest.raises(ValueError):
+        arm_position_line('turret', 9.0, 1)
+    with pytest.raises(ValueError):
+        arm_position_line('shoulder', 10.0, 1)
 
 
 def test_parse_state_keeps_valid_sensor_data():

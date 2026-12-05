@@ -23,7 +23,7 @@ El mapa usado en el firmware es el cableado documentado por el equipo:
 | XSHUT izquierdo, reservado y desactivado | 19 |
 
 Antes de cargarlo hay que instalar en Arduino CLI el core `esp32:esp32` y la
-biblioteca `VL53L0X` de Pololu. Antes del primer ensayo, revisar en el archivo
+bibliotecas `VL53L0X` de Pololu y `SparkFun BMI270 Arduino Library`. Antes del primer ensayo, revisar en el archivo
 del firmware `WHEEL_TRACK_M`, `MAX_WHEEL_MPS` y los flags de sentido de motor.
 El primer movimiento se prueba con las ruedas elevadas y velocidad limitada.
 
@@ -81,7 +81,7 @@ esos ángulos y los pulsos PWM físicos se calibra por articulación; no se debe
 suponer que es idéntica para los tres MG995.
 
 El firmware inicializa los servos físicos en las posiciones comprobadas de
-arranque: torreta 140°, hombro 120° y codo 180°. El puente ROS escucha los
+arranque: torreta 90°, hombro 120° y codo 180°. El puente ROS escucha los
 temas de la simulación y convierte radianes a grados físicos alrededor del
 neutro configurado para cada articulación:
 
@@ -100,6 +100,7 @@ source ~/assemblyscout_ws/install/setup.bash
 ros2 run assemblyscout_hardware arm_calibrator
 ```
 
-Después usa `t <grados>`, `h <grados>` o `c <grados>`. El rango protegido es
-20° a 180°. Cuando se confirma una posición, se fija en el firmware y se
-vuelve a cargar en la ESP32.
+Después usa `t <grados>`, `h <grados>` o `c <grados>`. El rango permitido es
+10° a 180° para torreta y 20° a 180° para hombro y codo. Las poses de celda se
+configuran en el paquete físico; HOME y la velocidad gradual están en firmware.
+La telemetría informa órdenes solicitadas, no la posición real de los servos.

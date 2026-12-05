@@ -15,11 +15,11 @@ class ArmCalibrator(Node):
             'h': self.create_publisher(Float64, '/assemblyscout/arm/shoulder_position', 10),
             'c': self.create_publisher(Float64, '/assemblyscout/arm/elbow_position', 10),
         }
-        self.angles = {'t': 140.0, 'h': 120.0, 'c': 180.0}
-        self.neutral = {'t': 140.0, 'h': 120.0, 'c': 180.0}
+        self.angles = {'t': 90.0, 'h': 120.0, 'c': 180.0}
+        self.neutral = {'t': 90.0, 'h': 120.0, 'c': 180.0}
 
     def set_angle(self, joint, degrees):
-        degrees = max(20.0, min(180.0, float(degrees)))
+        degrees = max(10.0 if joint == 't' else 20.0, min(180.0, float(degrees)))
         message = Float64()
         # El puente físico suma este desplazamiento al neutro de cada articulación.
         message.data = math.radians(degrees - self.neutral[joint])
@@ -34,7 +34,7 @@ def main(args=None):
     node = ArmCalibrator()
     print('Calibrador físico del brazo')
     print('Comandos: t <grados>, h <grados>, c <grados>, estado, salir')
-    print('Rango protegido: 20 a 180 grados.')
+    print('Rango: torreta 10 a 180; hombro y codo 20 a 180 grados.')
     try:
         while rclpy.ok():
             try:
@@ -56,7 +56,7 @@ def main(args=None):
                 node.set_angle(parts[0], float(parts[1]))
                 rclpy.spin_once(node, timeout_sec=0.05)
             except ValueError:
-                print('El ángulo debe ser un número entre 20 y 180.')
+                print('El ángulo debe ser un número.')
     finally:
         node.destroy_node()
         rclpy.shutdown()
