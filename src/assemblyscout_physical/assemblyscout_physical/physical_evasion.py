@@ -34,7 +34,7 @@ class PhysicalEvasion:
         self.started = self.last_progress = now
         self.last_pose = pose
         # No se asume que el lado no observado ni la parte trasera estén libres.
-        if front < .07 or right < .14:
+        if front < .05 or right < .10 or right > 2.0:
             return self.fail('RUTA BLOQUEADA - ESPACIO INSUFICIENTE')
         return 0.0, 0.0, 'OBSTACULO - INICIANDO DESVIO'
 
@@ -80,9 +80,9 @@ class PhysicalEvasion:
         if abs(yaw) > .75:
             return self.fail('EVASION: GIRO EXCESIVO')
         if self.phase == 'scan':
-            if front < .07 or right < .11 or yaw > .10:
+            if front < .05 or right < .085 or yaw > .10:
                 return self.fail('EVASION: SIN ESPACIO A LA DERECHA')
-            if front >= .115 and right >= .115 and yaw <= -.20:
+            if front >= .10 and .10 <= right <= 2.0 and yaw <= -.20:
                 self.phase = 'probe'
                 self.probe_origin = pose
                 self.last_progress = now
@@ -91,7 +91,7 @@ class PhysicalEvasion:
                 return self.fail('EVASION: FRENTE BLOQUEADO')
             return 0.0, -.18, 'EVASION: GIRANDO A LA DERECHA'
         if self.phase == 'probe':
-            if front < .115 or right < .09:
+            if front < .09 or right < .075 or right > 2.0:
                 return self.fail('EVASION: OBSTACULO EN DESVIO')
             traveled = math.hypot(pose[0]-self.probe_origin[0], pose[1]-self.probe_origin[1])
             if traveled >= .12:
@@ -100,7 +100,7 @@ class PhysicalEvasion:
                 return 0.0, 0.0, 'DESVIO: BUSCANDO ORIENTACION DE RUTA'
             return .025, 0.0, 'EVASION: AVANZANDO LENTO'
         if self.phase == 'restore':
-            if front < .115 or right < .115:
+            if front < .10 or right < .10 or right > 2.0:
                 return self.fail('EVASION: ESPACIO INSUFICIENTE')
             if yaw >= -.04:
                 self.phase = 'reacquire'
@@ -109,7 +109,7 @@ class PhysicalEvasion:
                 return 0.0, 0.0, 'EVASION: BUSCANDO CINTA'
             return 0.0, .18, 'EVASION: RECUPERANDO ORIENTACION'
         if self.phase == 'reacquire':
-            if front < .115 or right < .115:
+            if front < .10 or right < .10 or right > 2.0:
                 return self.fail('EVASION: OBSTACULO CERCANO')
             if line_visible:
                 self.phase = 'idle'

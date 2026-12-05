@@ -31,6 +31,18 @@ def test_obstacle_and_stall_never_continue():
     assert ev.phase == 'blocked'
 
 
+def test_front_obstacle_can_initiate_right_turn_when_side_clear():
+    ev = PhysicalEvasion()
+    assert ev.step(0, (0, 0, 0), .065, .3, True)[:2] == (0, 0)
+    assert ev.step(.1, (0, 0, 0), .065, .3, True)[1] < 0
+
+
+def test_unknown_right_sensor_never_authorizes_turn():
+    ev = PhysicalEvasion()
+    assert ev.step(0, (0, 0, 0), .065, 8.19, True)[:2] == (0, 0)
+    assert ev.phase == 'blocked'
+
+
 def test_transient_block_recovers_without_restarting_mission():
     ev = PhysicalEvasion()
     ev.fail('EVASION: OBSTACULO EN DESVIO')

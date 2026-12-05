@@ -31,7 +31,7 @@ class LinePreview(Node):
         self.declare_parameter('auto_inspection', False)
         self.declare_parameter('calibration_mode', False)
         self.declare_parameter('final_turn_direction', -1)
-        self.declare_parameter('speed', 0.032)
+        self.declare_parameter('speed', 0.028)
         self.declare_parameter('station1_delay', 3.0)
         self.declare_parameter('station2_delay', 3.0)
         self.declare_parameter('final_delay', 5.0)
@@ -76,6 +76,7 @@ class LinePreview(Node):
         self.frame = self.debug = None
         self.reading = {}
         self.image_time = self.state_time = -math.inf
+        self.last_render_time = -math.inf
         self.ranges = None
         self.pose = None
         self.pose_time = -math.inf
@@ -202,13 +203,13 @@ class LinePreview(Node):
             if now-self.state_time > 0.5 or self.ranges is None:
                 blocked = 'SENSORES SIN DATOS'
                 self.home_targets_since = None
-            elif self.ranges[0] < 0.09:
+            elif self.ranges[0] < 0.08:
                 blocked = 'OBSTACULO FRENTE'
-            elif self.ranges[1] < 0.09:
+            elif self.ranges[1] < 0.075:
                 blocked = 'OBSTACULO DERECHA'
         fresh = now-self.image_time <= 0.5
         pose = self.pose if now-self.pose_time <= 0.3 else None
-        nearby = self.ranges is not None and min(self.ranges) < .09
+        nearby = self.ranges is not None and self.ranges[0] < .08
         evading = self.drive and (self.evasion.active or
                                    (self.control.phase == 'ruta' and self.enabled and nearby))
         previous_station = self.control.station
@@ -227,7 +228,7 @@ class LinePreview(Node):
                     self.control.reset_tracking()
         else:
             clear_for_resume = (self.ranges is not None and now-self.state_time <= .5 and
-                                all(.15 <= distance <= 2.0 for distance in self.ranges))
+                                all(.12 <= distance <= 2.0 for distance in self.ranges))
             linear, angular, label = self.control.step(now, self.reading, fresh, self.enabled, blocked, pose,
                                                        allow_obstacle_resume=clear_for_resume,
                                                        search_clear=clear_for_resume if self.drive else True)
@@ -293,27 +294,31 @@ class LinePreview(Node):
         self.status.publish(String(data=json.dumps({'estado': label, 'celda': self.control.station, 'fase': self.control.phase,
             'calibracion': self.calibration_mode, 'habilitado': self.enabled, 'bloqueo': blocked,
             'imagen_reciente': fresh, 'velocidad': linear, 'giro': angular, 'motores': self.drive and self.enabled})))
-        if self.frame is None:
-            display = np.zeros((480, 1280, 3), dtype=np.uint8)
-        else:
-            display = np.hstack((cv2.resize(self.frame, (640, 480)), cv2.resize(self.debug, (640, 480))))
-        banner = np.zeros((100, 1280, 3), dtype=np.uint8)
-        mode = 'FISICO' if self.drive else 'SOLO VISION (sin motores)'
-        cv2.putText(banner, f'{mode} | MARCAS {self.control.station}/3 | {label}', (12, 25), 0, 0.55, (0, 255, 255), 2)
-        cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa/inicio | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
-        hint = ('MARCA LISTA' if self.control.marker_ready else
-                'MARCA BLOQUEADA: esperar separacion y avanzar 12 cm')
-        cv2.putText(banner, self.photo_message or hint, (12, 83), 0, 0.52, (255, 255, 255), 1)
-        display = np.vstack((display, banner))
-        cv2.imshow('AssemblyScout - Cinta real', display)
-        if self.drive:
-            yuji = (np.zeros((240, 320, 3), dtype=np.uint8) if self.inspection_frame is None
-                    else self.inspection_frame.copy())
-            age = '' if self.arm_started is None else f'{now-self.arm_started:.1f} s desde orden'
-            cv2.putText(yuji, age, (5, 20), 0, 0.45, (0, 255, 255), 1)
-            cv2.imshow('Yuji - Inspeccion', yuji)
-        if self.images.get_subscription_count():
-            self.images.publish(self.bridge.cv2_to_imgmsg(display, 'bgr8'))
+        # Reducir el tráfico de las ventanas reenviadas por SSH sin descartar
+        # imágenes entrantes utilizadas por el detector y el control.
+        if now-self.last_render_time >= .1:
+            self.last_render_time = now
+            if self.frame is None:
+                display = np.zeros((480, 1280, 3), dtype=np.uint8)
+            else:
+                display = np.hstack((cv2.resize(self.frame, (640, 480)), cv2.resize(self.debug, (640, 480))))
+            banner = np.zeros((100, 1280, 3), dtype=np.uint8)
+            mode = 'FISICO' if self.drive else 'SOLO VISION (sin motores)'
+            cv2.putText(banner, f'{mode} | MARCAS {self.control.station}/3 | {label}', (12, 25), 0, 0.55, (0, 255, 255), 2)
+            cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa/inicio | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
+            hint = ('MARCA LISTA' if self.control.marker_ready else
+                    'MARCA BLOQUEADA: esperar separacion y avanzar 12 cm')
+            cv2.putText(banner, self.photo_message or hint, (12, 83), 0, 0.52, (255, 255, 255), 1)
+            display = np.vstack((display, banner))
+            cv2.imshow('AssemblyScout - Cinta real', display)
+            if self.drive:
+                yuji = (np.zeros((240, 320, 3), dtype=np.uint8) if self.inspection_frame is None
+                        else self.inspection_frame.copy())
+                age = '' if self.arm_started is None else f'{now-self.arm_started:.1f} s desde orden'
+                cv2.putText(yuji, age, (5, 20), 0, 0.45, (0, 255, 255), 1)
+                cv2.imshow('Yuji - Inspeccion', yuji)
+            if self.images.get_subscription_count():
+                self.images.publish(self.bridge.cv2_to_imgmsg(display, 'bgr8'))
         key = cv2.waitKey(1) & 255
         if key == ord(' ') :
             if self.control.cross_failed and self.control.cross_reason == 'SIN IMAGEN' and self.enabled:

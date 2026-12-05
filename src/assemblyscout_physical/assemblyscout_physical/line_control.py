@@ -3,7 +3,7 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.032, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=5.0, require_marker_odom=False):
+    def __init__(self, speed=0.028, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=5.0, require_marker_odom=False):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell
@@ -67,11 +67,11 @@ class LineControl:
             self.search = [now, self.search_anchor, direction, 0]
         start, origin, direction, phase = self.search
         yaw = math.atan2(math.sin(pose[2]-origin[2]), math.cos(pose[2]-origin[2]))
-        if now-start >= 8.0 or math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > 0.03 or abs(yaw) > 0.25:
+        if now-start >= 10.0 or math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > 0.03 or abs(yaw) > 0.40:
             self.search = None
             self.next_search_time = now + 1.0
             return 0.0, 0.0, 'BUSQUEDA AGOTADA - DETENIDO'
-        targets = (direction * 0.16, -direction * 0.16, 0.0)
+        targets = (direction * 0.30, -direction * 0.30, 0.0)
         error = targets[phase]-yaw
         if abs(error) < 0.025:
             phase += 1
@@ -81,7 +81,7 @@ class LineControl:
                 return 0.0, 0.0, 'SIN RUTA TRAS ABANICO - DETENIDO'
             self.search[3] = phase
             error = targets[phase]-yaw
-        return 0.0, max(-0.12, min(0.12, 1.5*error)), 'BUSCANDO CINTA EN ABANICO'
+        return 0.0, max(-0.16, min(0.16, 2.0*error)), 'BUSCANDO CINTA EN ABANICO'
 
     def reset_tracking(self):
         self.filtered_offset = self.filtered_heading = None
@@ -181,7 +181,7 @@ class LineControl:
             if math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > .03:
                 return 0.0, 0.0, 'MARCA FINAL: REVISAR POSICION'
             yaw_error = math.atan2(math.sin(pose[2]-origin[2]), math.cos(pose[2]-origin[2]))
-            if now-self.marker_alignment_started > 6 or abs(yaw_error) > .25:
+            if now-self.marker_alignment_started > 8 or abs(yaw_error) > .40:
                 return 0.0, 0.0, 'MARCA FINAL: ALINEACION INTERRUMPIDA'
             if abs(yaw_error) > .04:
                 return 0.0, max(-.12, min(.12, -1.5*yaw_error)), 'MARCA FINAL: ALINEANDO TRAS BUSQUEDA'
@@ -268,28 +268,17 @@ class LineControl:
         if self.visible_time >= 0.3:
             self.search_ready = True
         offset, heading = values
-        if self.filtered_offset is None:
-            self.filtered_offset, self.filtered_heading = offset, heading
-        else:
-            alpha = 1.0 - math.exp(-dt / .25)
-            self.filtered_offset += alpha * (offset - self.filtered_offset)
-            self.filtered_heading += alpha * (heading - self.filtered_heading)
-        offset, heading = self.filtered_offset, self.filtered_heading
-        # El desplazamiento lateral y la dirección de la curva participan:
-        # suprimir la pendiente cuando discrepa del offset puede ordenar un
-        # giro opuesto a la curva visible.
-        target = max(-0.22, min(0.22, -0.30 * offset - 0.22 * heading))
-        if abs(offset) < .035 and abs(heading) < .05:
-            target = 0.0
-        # Cuando la corrección cambia de lado, reducir el ritmo de inversión
-        # evita órdenes alternadas por pequeñas variaciones de la imagen.
-        rate = 0.18 if target * self.last_turn < 0 else 0.35
-        change = rate * (dt if dt > 0 else 0.05)
+        # Ley de seguimiento anterior, escalada con la velocidad reducida para
+        # mantener aproximadamente la misma relación entre giro y avance.
+        scale = min(1.0, self.speed / .04)
+        target = scale * max(-0.30, min(0.30, -0.40 * offset - 0.30 * heading))
+        change = 0.60 * scale * (dt if dt > 0 else 0.05)
         angular = self.last_turn + max(-change, min(change, target-self.last_turn))
         self.last_turn = angular
         # Una velocidad demasiado baja puede no vencer la fricción de las
         # ruedas. El mínimo se escala con la velocidad elegida por el usuario.
-        linear = self.speed * max(0.65, 1.0 - 0.65*abs(heading) - 0.5*abs(offset))
+        linear = max(min(.020, self.speed),
+                     self.speed * max(0.65, 1.0 - 0.65*abs(heading) - 0.5*abs(offset)))
         if self.phase == 'ruta' and self.station == 2 and reading.get('marca_candidata'):
             linear = min(linear, .026)
         self.was_moving = linear > 0

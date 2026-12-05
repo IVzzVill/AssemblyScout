@@ -251,9 +251,9 @@ def armed():
 def test_fan_has_no_forward_motion_and_reverses_at_limit():
     ctl = armed()
     assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
-    assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[:2] == (0, .12)
-    assert ctl.step(1.2, {}, True, True, pose=(0, 0, .16))[1] < 0
-    assert ctl.step(1.3, {}, True, True, pose=(0, 0, -.16))[1] > 0
+    assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[:2] == (0, .16)
+    assert ctl.step(1.2, {}, True, True, pose=(0, 0, .30))[1] < 0
+    assert ctl.step(1.3, {}, True, True, pose=(0, 0, -.30))[1] > 0
     assert ctl.step(1.4, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
     assert ctl.step(1.5, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
 
@@ -265,15 +265,15 @@ def test_short_search_allowed_when_leaving_station_without_near_line():
     assert ctl.resume_station()
     assert ctl.step(0, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
     v, w, _ = ctl.step(.5, {}, True, True, pose=(0, 0, 0))
-    assert v == 0 and 0 < abs(w) <= .12
+    assert v == 0 and 0 < abs(w) <= .16
 
 
 def test_missing_line_search_retries_bounded_around_same_origin():
     ctl = LineControl()
     ctl.step(0, {}, True, True, pose=(0, 0, 0))
     assert ctl.step(.5, {}, True, True, pose=(0, 0, 0))[1] > 0
-    ctl.step(.6, {}, True, True, pose=(0, 0, .16))
-    ctl.step(.7, {}, True, True, pose=(0, 0, -.16))
+    ctl.step(.6, {}, True, True, pose=(0, 0, .30))
+    ctl.step(.7, {}, True, True, pose=(0, 0, -.30))
     ctl.step(.8, {}, True, True, pose=(0, 0, 0))
     assert ctl.step(1.0, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
     assert ctl.step(1.9, {}, True, True, pose=(0, 0, 0))[1] < 0
@@ -288,7 +288,7 @@ def test_missing_line_does_not_search_with_unknown_clearance():
 
 
 def test_lower_default_speed():
-    assert LineControl().step(0, reading(), True, True)[0] == .032
+    assert LineControl().step(0, reading(), True, True)[0] == .028
 
 
 def test_final_marker_seen_during_search_aligns_before_counting():
@@ -310,7 +310,7 @@ def test_final_marker_alignment_cannot_spin_indefinitely():
     ctl.step(.6, {}, True, True, pose=(0, 0, 0))
     ctl.step(1.1, {}, True, True, pose=(0, 0, 0))
     ctl.step(1.2, reading(True), True, True, pose=(0, 0, .13))
-    assert ctl.step(8, {}, True, True, pose=(0, 0, .13))[:2] == (0, 0)
+    assert ctl.step(9.3, {}, True, True, pose=(0, 0, .13))[:2] == (0, 0)
     assert ctl.station == 2
 
 
@@ -320,8 +320,8 @@ def test_fan_timeout_and_missing_odom_stop():
     ctl = armed()
     ctl.step(.6, {}, True, True, pose=(0, 0, 0))
     ctl.step(1.1, {}, True, True, pose=(0, 0, 0))
-    assert ctl.step(9.2, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
-    assert ctl.step(10, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(11.2, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(12, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
 
 
 def test_brief_loss_stops_then_recovers_without_fan():
@@ -338,7 +338,7 @@ def test_noisy_line_does_not_instantly_reverse_steering():
     assert ctl.step(1, reading(offset=-.4), True, True)[1] < 0
 
 
-def test_steering_reversal_is_rate_limited():
+def test_steering_reversal_uses_speed_scaled_historical_rate():
     ctl = LineControl()
     ctl.last_turn = .15
     ctl.filtered_offset = .8
@@ -346,7 +346,7 @@ def test_steering_reversal_is_rate_limited():
     ctl.last_time = 0.0
     v, turn, _ = ctl.step(.1, reading(offset=.8), True, True)
     assert v > 0
-    assert turn >= .15 - .18 * .1 - 1e-9
+    assert turn >= .15 - .60 * (.028 / .04) * .1 - 1e-9
 
 
 def test_final_candidate_temporarily_slows_without_stopping():
