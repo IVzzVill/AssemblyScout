@@ -327,7 +327,23 @@ class LinePreview(Node):
                 self.images.publish(self.bridge.cv2_to_imgmsg(display, 'bgr8'))
         key = cv2.waitKey(1) & 255
         if key == ord(' ') :
-            if self.control.cross_failed and self.control.cross_reason == 'SIN IMAGEN' and self.enabled:
+            if self.control.phase == 'fin':
+                if (fresh and not blocked and (not self.drive or (pose is not None and self.odom_stopped))
+                        and self.control.restart_after_finish(pose)):
+                    self.marker_confirmation = MarkerConfirmation()
+                    self.evasion = PhysicalEvasion()
+                    self.station_arm = StationArm()
+                    self.home_sequence = HomeSequence()
+                    self.arm_started = self.photo_at = self.home_at = None
+                    self.photo_saved = self.capture_attempted = False
+                    self.photo_message = ''
+                    self.calibration_saved_station = None
+                    self.home_targets_since = None
+                    self.enabled = True
+                    self.get_logger().info('Nueva vuelta iniciada; contador de marcas a cero.')
+                else:
+                    self.get_logger().warning('Nueva vuelta en espera: revise camara, sensores y parada.')
+            elif self.control.cross_failed and self.control.cross_reason == 'SIN IMAGEN' and self.enabled:
                 if now-self.image_time <= 0.5:
                     self.control.resume_image_interruption()
             elif (self.control.phase == 'parada' and self.enabled and not blocked

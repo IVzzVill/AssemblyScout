@@ -187,6 +187,25 @@ def test_marker_never_rearms_during_red_countdown():
     assert ctl.station == 1
 
 
+def test_restart_requires_finish_and_does_not_recount_previous_marker():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    assert not ctl.restart_after_finish((0, 0, 0))
+    assert ctl.station == 2
+    ctl.phase = 'fin'
+    assert not ctl.restart_after_finish(None)
+    assert ctl.restart_after_finish((1, 2, 0))
+    assert ctl.station == 0 and ctl.phase == 'ruta' and not ctl.marker_ready
+    ctl.step(0, reading(True), True, True, pose=(1, 2, 0))
+    for tick in range(1, 13):
+        ctl.step(tick*.1, reading(False), True, True, pose=(1.02, 2, 0))
+    assert not ctl.marker_ready and ctl.station == 0
+    ctl.step(1.3, reading(False), True, True, pose=(1.13, 2, 0))
+    assert ctl.marker_ready
+    ctl.step(1.4, reading(True), True, True, pose=(1.13, 2, 0))
+    assert ctl.station == 1
+
+
 def test_third_marker_turns_in_place_and_stops_at_90():
     ctl = LineControl(turn_direction=-1, final_delay=5.0)
     ctl.station = 2

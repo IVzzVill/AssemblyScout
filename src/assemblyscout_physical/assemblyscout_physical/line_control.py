@@ -95,6 +95,18 @@ class LineControl:
         self.search_attempts = 0
         self.next_search_time = 0.0
 
+    def restart_after_finish(self, pose):
+        """Nueva vuelta sin volver a contar la marca que queda bajo el robot."""
+        if self.phase != 'fin':
+            return False
+        if self.require_marker_odom and (pose is None or not all(math.isfinite(v) for v in pose)):
+            return False
+        self.reset()
+        if self.require_marker_odom:
+            self.marker_ready = False
+            self.marker_accepted_pose = pose
+        return True
+
     def resume_station(self):
         if self.phase != 'parada':
             return False
@@ -133,7 +145,7 @@ class LineControl:
             self.reset_tracking()
             return 0.0, 0.0, ('PAUSA' if not enabled else 'OBSTACULO / SENSORES' if obstacle else 'SIN IMAGEN')
         if self.phase == 'fin':
-            return 0.0, 0.0, 'RECORRIDO TERMINADO'
+            return 0.0, 0.0, 'RECORRIDO TERMINADO - ESPACIO PARA OTRA VUELTA'
         if self.phase == 'giro_final':
             if pose is None or not all(math.isfinite(v) for v in pose):
                 self.turn_failed = True

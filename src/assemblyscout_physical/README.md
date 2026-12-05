@@ -101,8 +101,9 @@ ros2 launch assemblyscout_physical line_follow.launch.py drive:=true
 ```
 
 Abre las ventanas C920 y Yuji, el puente y el control de ruta; arranca pausado.
-Espacio inicia/pausa y Q cierra. Para comenzar una misión nueva hay que volver
-a lanzar el programa. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
+Espacio inicia/pausa y Q cierra. Al finalizar el giro, Espacio inicia otra vuelta
+si la base está detenida y los datos están disponibles; la marca anterior queda
+bloqueada hasta desaparecer y avanzar 12 cm. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
 `yuji_device:=/dev/videoY` y `serial_port:=/dev/ttyUSB0`.
 
 El seguimiento está probado en la computadora. La primera marca ejecuta el
