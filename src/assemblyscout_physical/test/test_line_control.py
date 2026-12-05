@@ -140,6 +140,26 @@ def test_final_turn_stops_if_orientation_lost_or_wrong_way():
         assert ctl.turn_failed
 
 
+def test_final_marker_continues_without_tape_then_turns():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    for tick in range(1, 50):
+        assert ctl.step(tick*.1, {}, True, True, pose=(0.001*tick, 0, 0))[0] > 0
+    assert ctl.step(5.1, {}, True, True, pose=(.05, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'giro_final'
+    ctl.step(5.2, {}, True, True, pose=(.05, 0, 0))
+    assert ctl.step(5.3, {}, True, True, pose=(.05, 0, -.1))[1] < 0
+
+
+def test_final_marker_without_tape_stops_when_odometry_lost():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, True, True, pose=None)[:2] == (0, 0)
+    assert ctl.cross_failed
+
+
 def armed():
     ctl = LineControl()
     for i in range(6):

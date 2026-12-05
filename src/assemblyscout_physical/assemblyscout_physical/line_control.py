@@ -157,6 +157,20 @@ class LineControl:
                 self.phase = 'parada'
                 return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
             if not valid:
+                if self.station == 3:
+                    if self.require_marker_odom:
+                        if (pose is None or self.marker_accepted_pose is None
+                                or not all(math.isfinite(v) for v in pose)):
+                            self.cross_failed = True
+                            self.cross_reason = 'SIN ODOMETRIA'
+                            return 0.0, 0.0, 'MARCA FINAL: SIN ODOMETRIA - DETENIDO'
+                        if math.hypot(pose[0]-self.marker_accepted_pose[0],
+                                      pose[1]-self.marker_accepted_pose[1]) > .15:
+                            self.cross_failed = True
+                            self.cross_reason = 'DISTANCIA EXCEDIDA'
+                            return 0.0, 0.0, 'MARCA FINAL: DISTANCIA EXCEDIDA - DETENIDO'
+                    self.was_moving = True
+                    return min(self.speed, 0.02), 0.0, f'MARCA FINAL: parar en {remaining:.1f} s'
                 if self.cross_origin is None:
                     self.cross_origin = now
                 if now-self.cross_origin > 2.0:
