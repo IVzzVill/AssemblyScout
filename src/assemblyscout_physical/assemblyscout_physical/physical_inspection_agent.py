@@ -1,6 +1,7 @@
 """Analiza capturas reales en la computadora; no controla el robot."""
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import html
 import json
@@ -8,6 +9,11 @@ from pathlib import Path
 import re
 import time
 import urllib.request
+
+if __package__:
+    from .physical_reports import RUN_NAME, classify_with_catalog, mission_pairs, mission_findings, write_physical_report
+else:
+    from physical_reports import RUN_NAME, classify_with_catalog, mission_pairs, mission_findings, write_physical_report
 
 
 NAME = re.compile(r'inspeccion_celda([12])_[A-Za-z0-9_-]+\.png\Z')
@@ -41,7 +47,7 @@ def analyze(path, endpoint='http://127.0.0.1:11434/api/chat', reference=None):
     return answer
 
 
-def save_report(image, report_dir, analysis, reference=None):
+def save_report(image, report_dir, analysis, reference=None, finding=None):
     match = NAME.fullmatch(image.name)
     if not match:
         raise ValueError('Nombre de imagen no válido')
@@ -50,6 +56,7 @@ def save_report(image, report_dir, analysis, reference=None):
             'generado_en': datetime.now().isoformat(timespec='seconds'),
             'modelo': 'qwen3-vl:2b-instruct', 'analisis': analysis,
             'referencia_correcta': str(reference) if reference else None,
+            'clasificacion_preliminar': finding,
             'estado': 'observacion_preliminar_requiere_revision_humana'}
     (report_dir / (image.stem + '.html')).write_text(
         '<!doctype html><meta charset="utf-8"><title>Inspección física</title>'
@@ -63,9 +70,26 @@ def save_report(image, report_dir, analysis, reference=None):
     return dest
 
 
+def refresh_mission_reports(directory, reports):
+    for run_id, images in mission_pairs(directory).items():
+        report_dir = directory / 'reportes_fisicos' / run_id
+        findings = mission_findings(images, reports)
+        try:
+            old = json.loads((report_dir / 'resultado.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError):
+            old = {}
+        if old.get('celdas') == {str(k): v for k, v in findings.items()}:
+            continue
+        try:
+            print('Reporte del recorrido:', write_physical_report(directory / 'reportes_fisicos', run_id, images, findings), flush=True)
+        except (OSError, ValueError) as error:
+            print('Reporte pendiente:', error, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--directory', required=True)
+    parser.add_argument('--catalog', default=str(Path.home() / 'Downloads' / 'PIEZAS'))
     parser.add_argument('--watch', action='store_true')
     args = parser.parse_args()
     directory = Path(args.directory).expanduser()
@@ -74,22 +98,41 @@ def main():
     initial = sorted((p for p in directory.glob('inspeccion_celda*.png') if NAME.fullmatch(p.name)),
                      key=lambda p: p.stat().st_mtime)
     newest = {NAME.fullmatch(p.name).group(1): p for p in initial}
-    ignored = {p.name for p in initial if p not in newest.values()}
+    ignored = {p.name for p in initial if not RUN_NAME.fullmatch(p.name) and p not in newest.values()}
     print('Agente Qwen observando:', directory, flush=True)
-    while True:
-        for image in sorted(directory.glob('inspeccion_celda*.png')):
-            if not NAME.fullmatch(image.name) or image.name in ignored or (reports / (image.stem + '.json')).exists():
-                continue
-            try:
-                print('Analizando:', image.name, flush=True)
-                reference = directory / 'referencias_correctas' / f'celda_{NAME.fullmatch(image.name).group(1)}.png'
-                reference = reference if reference.is_file() else None
-                print('Reporte:', save_report(image, reports, analyze(image, reference=reference), reference), flush=True)
-            except (OSError, ValueError) as error:
-                print('Análisis pendiente:', image.name, str(error), flush=True)
-        if not args.watch:
-            break
-        time.sleep(10)
+    executor = ThreadPoolExecutor(max_workers=1)
+    job = None
+    retry_after = {}
+    try:
+        while True:
+            refresh_mission_reports(directory, reports)
+            if job is not None and job[1].done():
+                image, future = job
+                try:
+                    finding = future.result()
+                    print('Reporte:', save_report(image, reports, finding['observacion'], finding=finding), flush=True)
+                    refresh_mission_reports(directory, reports)
+                except Exception as error:
+                    print('Análisis pendiente:', image.name, type(error).__name__, str(error), flush=True)
+                    retry_after[image.name] = time.monotonic() + 30
+                job = None
+            if job is None:
+                for image in sorted(directory.glob('inspeccion_celda*.png')):
+                    if (not NAME.fullmatch(image.name) or image.name in ignored
+                            or (reports / (image.stem + '.json')).exists()
+                            or time.monotonic() < retry_after.get(image.name, 0)):
+                        continue
+                    print('Analizando:', image.name, flush=True)
+                    station = int(NAME.fullmatch(image.name).group(1))
+                    job = (image, executor.submit(classify_with_catalog, image, station, args.catalog))
+                    break
+            if not args.watch and job is None:
+                break
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == '__main__':

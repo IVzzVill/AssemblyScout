@@ -63,6 +63,7 @@ class LinePreview(Node):
         self.evasion = PhysicalEvasion()
         self.station_arm = StationArm()
         self.inspection_frame = None
+        self.inspection_run_id = uuid4().hex[:12]
         self.inspection_time = -math.inf
         self.arm_started = None
         self.photo_saved = False
@@ -142,7 +143,8 @@ class LinePreview(Node):
         if self.inspection_frame is None or now-self.inspection_time > 0.5:
             self.photo_message = 'SIN IMAGEN YUJI RECIENTE'
             return False
-        path = Path.home() / 'Downloads' / f'inspeccion_celda{self.control.station}_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:6]}.png'
+        path = Path.home() / 'Downloads' / (f'inspeccion_celda{self.control.station}_'
+               f'{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:6]}_run{self.inspection_run_id}.png')
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             if not cv2.imwrite(str(path), self.inspection_frame):
@@ -334,6 +336,7 @@ class LinePreview(Node):
                     self.evasion = PhysicalEvasion()
                     self.station_arm = StationArm()
                     self.home_sequence = HomeSequence()
+                    self.inspection_run_id = uuid4().hex[:12]
                     self.arm_started = self.photo_at = self.home_at = None
                     self.photo_saved = self.capture_attempted = False
                     self.photo_message = ''

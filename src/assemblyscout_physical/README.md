@@ -157,7 +157,20 @@ Con Ollama y `qwen3-vl:2b-instruct` disponibles en la computadora, iniciar en ot
 python3 ~/assemblyscout_ws/src/assemblyscout_physical/assemblyscout_physical/physical_inspection_agent.py --directory CARPETA_FOTOS --watch
 ```
 
-Al iniciar analiza la foto más reciente de cada celda y luego las nuevas. Si existe `referencias_correctas/celda_1.png` o `celda_2.png` dentro de la carpeta, envía esa imagen etiquetada por el operador como ejemplo correcto junto con la foto actual. Esto aporta contexto, no entrena el modelo. Guarda un HTML y un JSON por foto en `reportes_qwen` dentro de la carpeta de fotos. Si Ollama falla deja la foto pendiente y reintenta. Son observaciones preliminares, no certifican calidad ni sustituyen la clasificación validada; estos reportes se mantienen separados de la simulación y del chat de reportes existente.
+Al iniciar procesa las fotos nuevas y la foto anterior más reciente de cada celda. Compara cada una con un ejemplo de cada categoría en `~/Downloads/PIEZAS` (`CORRECTO CELDA 1`, `ERROR 1 CELDA 1`, etc.); puede cambiarse con `--catalog`. Estos ejemplos aportan contexto a cada consulta, no entrenan el modelo. La categoría es una sugerencia pendiente de revisión: no es un diagnóstico confirmado ni una criticidad validada.
+
+Cada nueva vuelta incluye un identificador en los nombres de ambas fotos. Cuando llegan las dos, genera en `reportes_fisicos` un HTML y un JSON con el formato del reporte de simulación y el enlace `ultimo`. Si Qwen tarda o está desconectado, genera el reporte con el análisis pendiente y lo actualiza cuando el análisis termine. Nunca empareja automáticamente fotos antiguas que no tengan identificador de recorrido. Las imágenes y el catálogo permanecen locales y el chat de reportes de simulación no modifica estos reportes físicos.
+
+### Inventario y evaluación del catálogo
+
+Para registrar los ejemplos sin moverlos ni hacer una separación automática:
+
+```bash
+python3 ~/assemblyscout_ws/src/assemblyscout_physical/assemblyscout_physical/physical_dataset.py \
+  --catalog ~/Downloads/PIEZAS --output ~/assemblyscout_dataset/inventario.json
+```
+
+El inventario conserva etiquetas, cámara, fecha EXIF, dimensiones y huellas SHA-256. Agrupa provisionalmente fotos cercanas en el tiempo; el operador debe confirmar qué fotos pertenecen a la misma sesión o pieza. Para evaluar se necesitan sesiones independientes, especialmente fotos tomadas con la Yuji en condiciones reales. No dividir al azar fotos casi idénticas de la misma sesión entre entrenamiento y prueba. La salida actual de Qwen es experimental y no autoriza aprobar ni rechazar un ensamble.
 # Ajuste de posiciones del brazo en el robot
 
 Las posiciones se guardan por celda en `~/.config/assemblyscout/inspection_poses.json` de la computadora que ejecuta el robot. Si falta el archivo se usa para ambas celdas torreta 10°, hombro 90° y codo 160°. Un archivo inválido impide iniciar la inspección automática. HOME es 90°, 120°, 180°.
@@ -171,3 +184,35 @@ ros2 launch assemblyscout_physical line_follow.launch.py drive:=true calibration
 En otra terminal con ROS y el workspace cargados, ejecutar `ros2 run assemblyscout_physical station_calibrator`. Al detenerse en cada celda, usar `t 10`, `h 90`, `c 160` (con los ángulos deseados), `estado` y `guardar`. La cámara Yuji permite observar la posición. El estado indica órdenes recibidas por el firmware, no la posición física medida. Tras guardar, ordenar `t 90`, `h 120`, `c 180`, esperar al menos 12 segundos y confirmar visualmente que terminó el movimiento; pulsar Espacio en la ventana de la ruta. Repetir en la segunda celda. En este modo no se toma foto automáticamente.
 
 Para usar las posiciones guardadas, reiniciar con `ros2 launch assemblyscout_physical line_follow.launch.py drive:=true`. Los valores locales no se sincronizan con Git: deben copiarse si se cambia de computadora.
+
+### Chat y reportes físicos en la computadora
+
+La Raspberry ejecuta el launch físico; en la computadora del operador, con Ollama y
+`qwen3-vl:2b-instruct` disponibles, ejecuta el siguiente launch. Inicia el receptor
+HTTP, el agente de inspección y una ventana con chat y el botón **Ver último reporte**.
+Mantén esta terminal abierta durante el recorrido. Cerrar el chat termina sus procesos.
+
+```bash
+cd ~/assemblyscout_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select assemblyscout_physical --symlink-install
+source install/setup.bash
+ros2 launch assemblyscout_physical physical_assistant.launch.py \
+  capture_dir:=/home/zadrac/Documents/Codex/2026-09-05/con-base-en-lo-visto-en/capturas_robot \
+  receiver_bind:=192.168.100.14
+```
+
+Ajusta la carpeta y la IP a la computadora correspondiente. `capture_dir` contiene
+el archivo `.receiver_token` ya compartido con la Raspberry; no lo subas al repositorio.
+El puerto por defecto es 8765 y debe coincidir con la configuración de envío de la
+Raspberry. Ejecuta una sola instancia del receptor y del agente: si ya están activos,
+detén primero esas instancias para evitar conflictos. La transferencia HTTP utiliza
+un token pero no cifra los datos, así que úsala solo en una red confiable.
+
+El botón abre el reporte físico más reciente cuando existen las dos capturas del
+mismo recorrido. La Raspberry debe tener la versión que incluye el identificador de
+recorrido en las fotos; capturas antiguas sin ese identificador no se emparejan
+automáticamente. El reporte puede aparecer con el análisis pendiente y actualizarse
+cuando termine Qwen. Sus sugerencias son preliminares y requieren revisión humana;
+no equivalen a un modelo entrenado ni certifican la pieza. El análisis en CPU puede
+tardar varios minutos. Si Ollama no está disponible, aún se puede abrir el reporte.
