@@ -175,7 +175,7 @@ def test_marker_never_rearms_during_red_countdown():
 
 
 def test_third_marker_turns_in_place_and_stops_at_90():
-    ctl = LineControl(turn_direction=-1)
+    ctl = LineControl(turn_direction=-1, final_delay=5.0)
     ctl.station = 2
     assert ctl.step(0, reading(True), True, True, pose=(0, 0, 0))[0] > 0
     assert ctl.phase == 'conteo'
@@ -191,7 +191,7 @@ def test_third_marker_turns_in_place_and_stops_at_90():
 
 def test_final_turn_stops_if_orientation_lost_or_wrong_way():
     for bad_pose in (None, (0, 0, .2), (.09, 0, 0)):
-        ctl = LineControl()
+        ctl = LineControl(final_delay=5.0)
         ctl.station = 2
         ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
         for tick in range(1, 52):
@@ -202,7 +202,7 @@ def test_final_turn_stops_if_orientation_lost_or_wrong_way():
 
 
 def test_final_marker_continues_without_tape_then_turns():
-    ctl = LineControl(require_marker_odom=True)
+    ctl = LineControl(require_marker_odom=True, final_delay=5.0)
     ctl.station = 2
     ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
     for tick in range(1, 50):
@@ -211,6 +211,16 @@ def test_final_marker_continues_without_tape_then_turns():
     assert ctl.phase == 'giro_final'
     ctl.step(5.2, {}, True, True, pose=(.05, 0, 0))
     assert ctl.step(5.3, {}, True, True, pose=(.05, 0, -.1))[1] < 0
+
+
+def test_final_default_runs_15_seconds_with_matching_distance_guard():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    for tick in range(1, 150):
+        assert ctl.step(tick * .1, {}, True, True, pose=(tick * .002, 0, 0))[0] > 0
+    assert ctl.step(15.1, {}, True, True, pose=(.302, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'giro_final'
 
 
 def test_final_marker_without_tape_stops_when_odometry_lost():
@@ -222,7 +232,7 @@ def test_final_marker_without_tape_stops_when_odometry_lost():
 
 
 def test_final_distance_limit_stops_then_turns_without_route():
-    ctl = LineControl(require_marker_odom=True)
+    ctl = LineControl(require_marker_odom=True, final_delay=5.0)
     ctl.station = 2
     ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
     assert ctl.step(.1, {}, True, True, pose=(.15, 0, 0))[:2] == (0, 0)
@@ -234,7 +244,7 @@ def test_final_distance_limit_stops_then_turns_without_route():
 
 
 def test_final_distance_limit_does_not_bypass_obstacle():
-    ctl = LineControl(require_marker_odom=True)
+    ctl = LineControl(require_marker_odom=True, final_delay=5.0)
     ctl.station = 2
     ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
     assert ctl.step(.1, {}, True, True, obstacle=True, pose=(.15, 0, 0))[:2] == (0, 0)

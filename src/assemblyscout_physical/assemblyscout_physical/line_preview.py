@@ -34,7 +34,7 @@ class LinePreview(Node):
         self.declare_parameter('speed', 0.028)
         self.declare_parameter('station1_delay', 3.0)
         self.declare_parameter('station2_delay', 3.0)
-        self.declare_parameter('final_delay', 5.0)
+        self.declare_parameter('final_delay', 15.0)
         self.declare_parameter('station1_distance', 0.12)
         self.declare_parameter('station2_distance', 0.12)
         self.drive = self.get_parameter('drive').value
@@ -53,8 +53,8 @@ class LinePreview(Node):
             raise ValueError('Velocidad: 0 < speed <= 0.085; tiempos positivos y finitos.')
         if not all(math.isfinite(d) and 0.0 < d <= 0.3 for d in distances):
             raise ValueError('Distancias deben estar entre 0 y 0.3 m.')
-        if not math.isfinite(final_delay) or not 0.0 < final_delay <= 10.0:
-            raise ValueError('final_delay debe estar entre 0 y 10 segundos.')
+        if not math.isfinite(final_delay) or not 0.0 < final_delay <= 30.0:
+            raise ValueError('final_delay debe estar entre 0 y 30 segundos.')
         direction = self.get_parameter('final_turn_direction').value
         if direction not in (-1, 1):
             raise ValueError('final_turn_direction debe ser 1 o -1')

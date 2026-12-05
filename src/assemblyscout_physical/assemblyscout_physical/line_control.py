@@ -3,7 +3,7 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.028, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=5.0, require_marker_odom=False):
+    def __init__(self, speed=0.028, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=15.0, require_marker_odom=False):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell
@@ -226,8 +226,9 @@ class LineControl:
                     self.cross_failed = True
                     self.cross_reason = 'SIN ODOMETRIA'
                     return 0.0, 0.0, 'MARCA FINAL: SIN ODOMETRIA - DETENIDO'
+                max_final_distance = round(.02 * self.final_delay + .05, 6)
                 if math.hypot(pose[0]-self.marker_accepted_pose[0],
-                              pose[1]-self.marker_accepted_pose[1]) >= .15:
+                              pose[1]-self.marker_accepted_pose[1]) >= max_final_distance:
                     self.phase = 'giro_final'
                     return 0.0, 0.0, 'MARCA FINAL: LIMITE DE AVANCE - INICIAR GIRO'
             remaining = max(0.0, (self.final_delay if self.station == 3 else self.delays[self.station - 1]) - self.elapsed)

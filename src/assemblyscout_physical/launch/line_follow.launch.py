@@ -62,7 +62,7 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='0.028'),
         DeclareLaunchArgument('station1_delay', default_value='3.0'),
         DeclareLaunchArgument('station2_delay', default_value='3.0'),
-        DeclareLaunchArgument('final_delay', default_value='5.0'),
+        DeclareLaunchArgument('final_delay', default_value='15.0'),
         DeclareLaunchArgument('station1_distance', default_value='0.12'),
         DeclareLaunchArgument('station2_distance', default_value='0.12'),
         OpaqueFunction(function=start_nodes),
