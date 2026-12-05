@@ -102,6 +102,17 @@ def test_marker_rearm_requires_clear_and_odometry_distance():
     assert ctl.station == 2 and ctl.phase == 'parada'
 
 
+def test_marker_never_rearms_during_red_countdown():
+    ctl = LineControl()
+    ctl.step(0, reading(True), True, True)
+    for tick in range(1, 20):
+        ctl.step(tick*.1, reading(False), True, True)
+    assert ctl.phase == 'conteo'
+    assert not ctl.marker_ready
+    ctl.step(2.0, reading(True), True, True)
+    assert ctl.station == 1
+
+
 def test_third_marker_turns_in_place_and_stops_at_90():
     ctl = LineControl(turn_direction=-1)
     ctl.station = 2

@@ -128,7 +128,7 @@ class LineControl:
                                and all(math.isfinite(v) for v in pose)
                                and math.hypot(pose[0]-self.marker_accepted_pose[0],
                                               pose[1]-self.marker_accepted_pose[1]) >= .12))
-        if not self.marker_ready and self.clear_time >= 1.0 and marker_distance_ok:
+        if self.phase == 'ruta' and not self.marker_ready and self.clear_time >= 1.0 and marker_distance_ok:
             self.marker_ready = True
         if self.phase == 'ruta' and self.marker_ready and red:
             if self.require_marker_odom and (pose is None or not all(math.isfinite(v) for v in pose)):
