@@ -84,6 +84,24 @@ def test_station_waits_for_manual_resume():
     assert ctl.resume_station() and ctl.phase == 'ruta'
 
 
+def test_marker_rearm_requires_clear_and_odometry_distance():
+    ctl = LineControl(require_marker_odom=True, delays=(.2, 3))
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    for tick in range(1, 10):
+        ctl.step(tick*.1, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.phase == 'parada' and ctl.station == 1
+    ctl.resume_station()
+    for tick in range(10, 30):
+        ctl.step(tick*.1, reading(False), True, True, pose=(.02, 0, 0))
+    assert not ctl.marker_ready
+    ctl.step(3.1, reading(True), True, True, pose=(.02, 0, 0))
+    assert ctl.station == 1
+    for tick in range(32, 48):
+        ctl.step(tick*.1, reading(False), True, True, pose=(.13, 0, 0))
+    ctl.step(4.9, reading(True), True, True, pose=(.13, 0, 0))
+    assert ctl.station == 2 and ctl.phase == 'parada'
+
+
 def test_third_marker_turns_in_place_and_stops_at_90():
     ctl = LineControl(turn_direction=-1)
     ctl.station = 2

@@ -114,10 +114,23 @@ necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
 reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.
 
-La cámara, sensores frontal/derecho y odometría pueden detener la prueba si
-faltan datos. El giro y las posiciones se estiman: no hay sensores de posición
-en los servos. Hacer las primeras pruebas con espacio libre y vigilar el brazo.
+El detector físico exige barra roja ancha y transversal junto a la cinta azul,
+confirmada en tres imágenes; muestra `MARCAS n/3`. Para volver a contar después
+de una marca debe desaparecer durante un segundo y la odometría indicar al
+menos 12 cm desde ella. Los umbrales requieren calibración con la pista real.
 
-La evasión física, clasificación de piezas, envío de fotos entre equipos y el
-agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
+La evasión física hace una exploración limitada hacia la derecha supervisada,
+sin retroceso; si hay distancia suficiente, avanza hasta 12 cm, recupera la
+orientación y espera ver la cinta antes de retomar. Si no hay espacio, falta
+imagen, sensores u odometría, o no progresa, se detiene y R reinicia. Durante
+el conteo de una marca o el giro final se detiene ante un obstáculo en vez de
+evadir. El lado opuesto y la parte trasera no están cubiertos por sensores:
+la maniobra requiere espacio libre y supervisión física. Hacer las primeras
+pruebas sin obstáculos que puedan quedar fuera de la vista de los sensores.
+
+El giro y las posiciones se estiman: no hay sensores de posición en los servos.
+Hacer las primeras pruebas con espacio libre y vigilar el brazo.
+
+La evasión implementada aún requiere validación física. Clasificación de piezas,
+envío de fotos entre equipos y agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
 Raspberry para los dos lanzamientos actuales.

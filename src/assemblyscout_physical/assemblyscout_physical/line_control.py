@@ -3,13 +3,14 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.04, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=3.0):
+    def __init__(self, speed=0.04, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=3.0, require_marker_odom=False):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell
         self.distances = distances
         self.turn_direction = turn_direction
         self.final_delay = final_delay
+        self.require_marker_odom = require_marker_odom
         self.reset()
 
     def reset(self):
@@ -26,6 +27,7 @@ class LineControl:
         self.search = None
         self.last_turn = 0.0
         self.marker_pose = None
+        self.marker_accepted_pose = None
         self.cross_time = 0.0
         self.cross_origin = None
         self.cross_failed = False
@@ -121,9 +123,17 @@ class LineControl:
             return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
         red = reading.get('marca_estacion_roja', False)
         self.clear_time = self.clear_time + dt if not red else 0.0
-        if not self.marker_ready and self.clear_time >= 1.0:
+        marker_distance_ok = (not self.require_marker_odom or
+                              (self.marker_accepted_pose is not None and pose is not None
+                               and all(math.isfinite(v) for v in pose)
+                               and math.hypot(pose[0]-self.marker_accepted_pose[0],
+                                              pose[1]-self.marker_accepted_pose[1]) >= .12))
+        if not self.marker_ready and self.clear_time >= 1.0 and marker_distance_ok:
             self.marker_ready = True
         if self.phase == 'ruta' and self.marker_ready and red:
+            if self.require_marker_odom and (pose is None or not all(math.isfinite(v) for v in pose)):
+                return 0.0, 0.0, 'MARCA: SIN ODOMETRIA - DETENIDO'
+            self.marker_accepted_pose = pose
             self.station += 1
             self.marker_ready = False
             if self.station in (1, 3):
