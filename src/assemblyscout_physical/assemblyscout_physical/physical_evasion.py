@@ -17,7 +17,6 @@ class PhysicalEvasion:
         self.clear_since = None
         self.search_started = None
         self.search_index = 0
-        self.line_visible_since = None
 
     @property
     def active(self):
@@ -45,6 +44,15 @@ class PhysicalEvasion:
                                         'EVASION: CAMARA O SENSORES SIN DATOS',
                                         'RUTA BLOQUEADA - ESPACIO INSUFICIENTE',
                                         'EVASION: SIN ESPACIO A LA DERECHA',
+                                        'EVASION: FRENTE BLOQUEADO',
+                                        'EVASION: ESPACIO INSUFICIENTE',
+                                        'EVASION: SIN ODOMETRIA',
+                                        'EVASION: SENSORES SIN DATOS',
+                                        'EVASION EN PAUSA',
+                                        'EVASION AGOTADA - RETIRAR OBSTACULO',
+                                        'EVASION: GIRO EXCESIVO',
+                                        'EVASION: SIN PROGRESO',
+                                        'EVASION: CINTA NO VISIBLE',
                                         'EVASION: OBSTACULO CERCANO')
             clear = (transient and pose is not None and all(math.isfinite(v) for v in pose)
                      and all(math.isfinite(v) and .15 <= v <= 2.0 for v in (front, right))
@@ -52,12 +60,8 @@ class PhysicalEvasion:
             if not clear:
                 self.clear_since = None
                 return 0.0, 0.0, self.reason
-            if self.clear_since is None:
-                self.clear_since = now
-            if now-self.clear_since >= 1.5:
-                self.__init__()
-                return 0.0, 0.0, 'EVASION: RUTA RECUPERADA'
-            return 0.0, 0.0, 'EVASION: CONFIRMANDO RUTA LIBRE'
+            self.__init__()
+            return 0.0, 0.0, 'EVASION: RUTA RECUPERADA'
         if pose is None or not all(math.isfinite(v) for v in pose):
             return self.fail('EVASION: SIN ODOMETRIA')
         if not all(math.isfinite(v) and v > 0 for v in (front, right)):
@@ -108,13 +112,8 @@ class PhysicalEvasion:
             if front < .115 or right < .115:
                 return self.fail('EVASION: OBSTACULO CERCANO')
             if line_visible:
-                if self.line_visible_since is None:
-                    self.line_visible_since = now
-                if now-self.line_visible_since >= .3:
-                    self.phase = 'idle'
-                    return 0.0, 0.0, 'EVASION COMPLETA - RUTA RECUPERADA'
-                return 0.0, 0.0, 'EVASION: CONFIRMANDO CINTA'
-            self.line_visible_since = None
+                self.phase = 'idle'
+                return 0.0, 0.0, 'EVASION COMPLETA - RUTA RECUPERADA'
             if now-self.search_started > 8:
                 return self.fail('EVASION: CINTA NO VISIBLE')
             targets = (.25, -.25, 0.0)

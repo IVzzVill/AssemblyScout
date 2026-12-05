@@ -41,6 +41,36 @@ def test_obstacle_during_countdown_stops():
     assert ctl.step(.2, reading(), True, True)[:2] == (0, 0)
 
 
+def test_final_approach_resumes_after_obstacle_clears_without_reset():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    ctl.step(.1, reading(), True, True, obstacle='OBSTACULO FRENTE', pose=(0, 0, 0))
+    assert ctl.cross_failed and ctl.station == 3
+    assert ctl.step(.2, reading(), True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(.3, reading(), True, True, pose=(0, 0, 0), allow_obstacle_resume=True)[0] > 0
+    assert not ctl.cross_failed and ctl.station == 3 and ctl.phase == 'conteo'
+
+
+def test_approach_automatically_resumes_after_image_returns():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    ctl.step(.1, {}, False, True, pose=(0, 0, 0))
+    assert ctl.cross_failed
+    assert ctl.step(.2, reading(), True, True, pose=(0, 0, 0), allow_obstacle_resume=True)[0] > 0
+    assert not ctl.cross_failed and ctl.station == 1
+
+
+def test_turn_resumes_after_obstacle_without_losing_orientation():
+    ctl = LineControl()
+    ctl.station = 3
+    ctl.phase = 'giro_final'
+    ctl.step(0, {}, True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, True, True, obstacle=True, pose=(0, 0, -.3))[:2] == (0, 0)
+    assert ctl.step(.2, {}, True, True, pose=(0, 0, -.3), allow_obstacle_resume=True)[:2] == (0, 0)
+    assert ctl.step(.3, {}, True, True, pose=(0, 0, -.4), allow_obstacle_resume=True)[1] < 0
+
+
 def test_interruption_retains_cause_after_recovery():
     for fresh, enabled, blocked, reason in [
         (False, True, False, 'SIN IMAGEN'),

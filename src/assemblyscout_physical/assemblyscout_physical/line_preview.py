@@ -213,7 +213,7 @@ class LinePreview(Node):
         previous_station = self.control.station
         if evading:
             if not self.enabled:
-                linear, angular, label = self.evasion.fail('EVASION EN PAUSA - R PARA REINICIAR')
+                linear, angular, label = self.evasion.fail('EVASION EN PAUSA')
             elif not fresh or self.ranges is None or now-self.state_time > .5:
                 linear, angular, label = self.evasion.fail('EVASION: CAMARA O SENSORES SIN DATOS')
             else:
@@ -225,7 +225,10 @@ class LinePreview(Node):
                 if was_evading and not self.evasion.active:
                     self.control.reset_tracking()
         else:
-            linear, angular, label = self.control.step(now, self.reading, fresh, self.enabled, blocked, pose)
+            clear_for_resume = (self.ranges is not None and now-self.state_time <= .5 and
+                                all(.15 <= distance <= 2.0 for distance in self.ranges))
+            linear, angular, label = self.control.step(now, self.reading, fresh, self.enabled, blocked, pose,
+                                                       allow_obstacle_resume=clear_for_resume)
         if self.control.station != previous_station:
             self.get_logger().info(f'Marca confirmada {self.control.station}/3.')
         if self.drive:
@@ -295,7 +298,7 @@ class LinePreview(Node):
         banner = np.zeros((100, 1280, 3), dtype=np.uint8)
         mode = 'FISICO' if self.drive else 'SOLO VISION (sin motores)'
         cv2.putText(banner, f'{mode} | MARCAS {self.control.station}/3 | {label}', (12, 25), 0, 0.55, (0, 255, 255), 2)
-        cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa/inicio | R: reiniciar | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
+        cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa/inicio | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
         hint = ('MARCA LISTA' if self.control.marker_ready else
                 'MARCA BLOQUEADA: esperar separacion y avanzar 12 cm')
         cv2.putText(banner, self.photo_message or hint, (12, 83), 0, 0.52, (255, 255, 255), 1)
@@ -328,23 +331,6 @@ class LinePreview(Node):
             self.stop()
         elif key in (10, 13) and self.drive and self.control.phase == 'parada' and self.control.station in (1, 2) and self.capture_attempted and not self.photo_saved:
             self.save_inspection(now)
-        elif key in (ord('r'), ord('R')):
-            self.control.reset()
-            self.marker_confirmation = MarkerConfirmation()
-            self.evasion = PhysicalEvasion()
-            self.get_logger().info('Mision reiniciada: contador de marcas a cero.')
-            self.station_arm = StationArm()
-            self.arm_started = None
-            self.photo_saved = False
-            self.capture_attempted = False
-            self.photo_message = ''
-            self.photo_at = None
-            self.home_at = None
-            self.home_sequence = HomeSequence()
-            self.calibration_saved_station = None
-            self.home_targets_since = None
-            self.enabled = not self.drive
-            self.stop()
         elif key in (ord('q'), ord('Q'), 27) or cv2.getWindowProperty('AssemblyScout - Cinta real', cv2.WND_PROP_VISIBLE) < 1:
             self.stop()
             raise KeyboardInterrupt

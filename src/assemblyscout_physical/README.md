@@ -101,8 +101,8 @@ ros2 launch assemblyscout_physical line_follow.launch.py drive:=true
 ```
 
 Abre las ventanas C920 y Yuji, el puente y el control de ruta; arranca pausado.
-Espacio inicia/pausa, R reinicia la lógica y Q cierra. R no mueve el brazo a
-HOME. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
+Espacio inicia/pausa y Q cierra. Para comenzar una misión nueva hay que volver
+a lanzar el programa. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
 `yuji_device:=/dev/videoY` y `serial_port:=/dev/ttyUSB0`.
 
 El seguimiento está probado en la computadora. La primera marca ejecuta el
@@ -122,7 +122,8 @@ menos 12 cm desde ella. Los umbrales requieren calibración con la pista real.
 La evasión física hace una exploración limitada hacia la derecha supervisada,
 sin retroceso; si hay distancia suficiente, avanza hasta 12 cm, recupera la
 orientación y espera ver la cinta antes de retomar. Si no hay espacio, falta
-imagen, sensores u odometría, o no progresa, se detiene y R reinicia. Durante
+imagen, sensores u odometría, o no progresa, se detiene. Algunas interrupciones
+se recuperan automáticamente cuando reaparecen datos válidos y espacio libre. Durante
 el conteo de una marca o el giro final se detiene ante un obstáculo en vez de
 evadir. El lado opuesto y la parte trasera no están cubiertos por sensores:
 la maniobra requiere espacio libre y supervisión física. Hacer las primeras

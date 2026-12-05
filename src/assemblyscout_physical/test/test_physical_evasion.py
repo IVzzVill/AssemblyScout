@@ -11,8 +11,6 @@ def test_bounded_right_avoidance_and_route_recovery():
     assert ev.step(1.2, (.13, 0, -.2), .20, .4, True)[1] > 0
     assert ev.step(1.4, (.13, 0, -.02), .20, .4, True)[:2] == (0, 0)
     assert ev.step(1.5, (.13, 0, -.02), .20, .4, True)[:2] == (0, 0)
-    assert ev.active
-    assert ev.step(1.9, (.13, 0, -.02), .20, .4, True)[:2] == (0, 0)
     assert not ev.active
 
 
@@ -37,9 +35,6 @@ def test_transient_block_recovers_without_restarting_mission():
     ev = PhysicalEvasion()
     ev.fail('EVASION: OBSTACULO EN DESVIO')
     assert ev.step(0, (0, 0, 0), .3, .3, True)[:2] == (0, 0)
-    assert ev.step(1, (0, 0, 0), .3, .3, True)[:2] == (0, 0)
-    assert ev.active
-    assert ev.step(1.6, (0, 0, 0), .3, .3, True)[:2] == (0, 0)
     assert not ev.active
 
 

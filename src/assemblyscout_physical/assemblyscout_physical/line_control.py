@@ -37,6 +37,7 @@ class LineControl:
         self.turn_start = None
         self.turn_time = None
         self.turn_failed = False
+        self.turn_recoverable = False
 
     def recover(self, now, pose):
         # Un solo abanico, medido desde la orientación de inicio; nunca avanza.
@@ -90,7 +91,7 @@ class LineControl:
         self.was_moving = False
         return True
 
-    def step(self, now, reading, fresh, enabled, obstacle=False, pose=None):
+    def step(self, now, reading, fresh, enabled, obstacle=False, pose=None, allow_obstacle_resume=False):
         dt = 0.0 if self.last_time is None else max(0.0, min(0.2, now-self.last_time))
         self.last_time = now
         previous_motion = self.was_moving
@@ -98,6 +99,7 @@ class LineControl:
         if not enabled or obstacle or not fresh:
             if self.phase == 'giro_final' and self.turn_start is not None:
                 self.turn_failed = True
+                self.turn_recoverable = True
             if self.phase == 'conteo':
                 self.cross_failed = True
                 self.cross_reason = ('PAUSA' if not enabled else
@@ -107,11 +109,18 @@ class LineControl:
             self.reset_tracking()
             return 0.0, 0.0, ('PAUSA' if not enabled else 'OBSTACULO / SENSORES' if obstacle else 'SIN IMAGEN')
         if self.phase == 'fin':
-            return 0.0, 0.0, 'RECORRIDO TERMINADO - R para reiniciar'
+            return 0.0, 0.0, 'RECORRIDO TERMINADO'
         if self.phase == 'giro_final':
-            if self.turn_failed or pose is None or not all(math.isfinite(v) for v in pose):
+            if pose is None or not all(math.isfinite(v) for v in pose):
                 self.turn_failed = True
-                return 0.0, 0.0, 'GIRO INTERRUMPIDO - R para reiniciar'
+                self.turn_recoverable = True
+                return 0.0, 0.0, 'GIRO EN ESPERA: SIN ODOMETRIA'
+            if self.turn_failed:
+                if self.turn_recoverable and allow_obstacle_resume:
+                    self.turn_failed = self.turn_recoverable = False
+                    self.turn_time = now
+                    return 0.0, 0.0, 'GIRO: REANUDANDO'
+                return 0.0, 0.0, 'GIRO EN ESPERA'
             if self.turn_start is None:
                 self.turn_start = pose
                 self.turn_time = now
@@ -123,11 +132,23 @@ class LineControl:
                 return 0.0, 0.0, 'GIRO FINAL COMPLETADO'
             if angle < -0.10 or now-self.turn_time > 20 or math.hypot(pose[0]-x, pose[1]-y) > .08:
                 self.turn_failed = True
-                return 0.0, 0.0, 'GIRO INTERRUMPIDO - R para reiniciar'
+                self.turn_recoverable = False
+                return 0.0, 0.0, 'GIRO INTERRUMPIDO - REVISAR ODOMETRIA'
             return 0.0, self.turn_direction * 0.22, 'GIRANDO 90 GRADOS'
         if self.cross_failed:
-            action = 'ESPACIO' if self.cross_reason == 'SIN IMAGEN' else 'R para reiniciar'
-            return 0.0, 0.0, f'CRUCE: {self.cross_reason} - {action}'
+            route_ok = (reading.get('ruta_negra') and reading.get('confianza_ruta', 0) >= .6
+                        and reading.get('franja_cercana') == 0)
+            if (allow_obstacle_resume and self.cross_reason in
+                    ('OBSTACULO FRENTE', 'OBSTACULO DERECHA', 'OBSTACULO / SENSORES',
+                     'SENSORES SIN DATOS', 'SIN IMAGEN', 'SIN ODOMETRIA', 'PAUSA', 'CINTA PERDIDA')
+                    and (self.cross_reason != 'CINTA PERDIDA' or route_ok)
+                    and pose is not None and all(math.isfinite(v) for v in pose)):
+                self.cross_failed = False
+                self.cross_reason = ''
+                self.cross_origin = None
+                self.was_moving = False
+            else:
+                return 0.0, 0.0, f'CRUCE EN ESPERA: {self.cross_reason}'
         if self.phase == 'parada':
             return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
         red = reading.get('marca_estacion_roja', False)
