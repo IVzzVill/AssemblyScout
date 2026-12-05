@@ -110,7 +110,7 @@ El seguimiento está probado en la computadora. La primera marca ejecuta el
 avance ajustado de 3 s; la segunda también avanza 3 s antes de detenerse,
 pendiente de calibración física. Las dos celdas usan sus poses locales guardadas, guardan foto
 local en `~/Downloads` y regresan a HOME. Tras la tercera marca avanza hasta
-18 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
+18 s (5 siguiendo la cinta y 13 manteniendo el rumbo alcanzado), se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
 necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
 reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.

@@ -255,22 +255,36 @@ def test_final_default_runs_18_seconds_with_matching_distance_guard():
     assert ctl.phase == 'giro_final'
 
 
-def test_final_approach_ignores_blue_steering_and_never_returns_to_route():
+def test_final_approach_follows_for_five_seconds_then_holds_heading():
     ctl = LineControl(require_marker_odom=True)
     ctl.station = 2
-    detected = reading(True, offset=.8)
-    detected['angulo_linea'] = -.9
-    assert ctl.step(0, detected, True, True, pose=(0, 0, 0))[:2] == (.02, 0)
-    for tick in range(1, 180):
+    assert ctl.step(0, reading(True, offset=.5), True, True, pose=(0, 0, .4))[1] < 0
+    for tick in range(1, 50):
+        assert ctl.step(tick*.1, reading(offset=.5), True, True, pose=(tick*.002, 0, .4))[1] < 0
+    for tick in range(50, 53):
+        ctl.step(tick*.1, reading(offset=.5), True, True, pose=(tick*.002, 0, .4))
+    assert ctl.final_locked_yaw == .4
+    for tick in range(53, 180):
         blue = reading(offset=(-1 if tick % 2 else 1) * .8)
         blue['angulo_linea'] = .9
-        assert ctl.step(tick * .1, blue, True, True, pose=(tick*.002, 0, 0))[1] == 0
-    assert ctl.step(18.1, reading(), True, True, pose=(.362, 0, 0))[:2] == (0, 0)
+        assert ctl.step(tick*.1, blue, True, True, pose=(tick*.002, 0, .4))[1] == 0
+    assert ctl.step(18.1, reading(), True, True, pose=(.362, 0, .4))[:2] == (0, 0)
     assert ctl.phase == 'giro_final'
     for tick in range(182, 188):
         assert ctl.step(tick*.1, reading(offset=.8), True, True,
-                        pose=(.362, 0, 0), base_stopped=False)[:2] == (0, 0)
+                        pose=(.362, 0, .4), base_stopped=False)[:2] == (0, 0)
         assert ctl.phase == 'giro_final'
+
+
+def test_locked_heading_corrects_drift_without_following_blue():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, .2))
+    for tick in range(1, 52):
+        ctl.step(tick*.1, reading(), True, True, pose=(tick*.002, 0, .2))
+    blue = reading(offset=-.8)
+    blue['angulo_linea'] = -.8
+    assert ctl.step(5.2, blue, True, True, pose=(.104, 0, .25))[1] < 0
 
 
 def test_final_marker_without_tape_stops_when_odometry_lost():

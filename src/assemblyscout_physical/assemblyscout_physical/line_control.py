@@ -42,6 +42,7 @@ class LineControl:
         self.turn_failed = False
         self.turn_recoverable = False
         self.final_stop_since = None
+        self.final_locked_yaw = None
         self.marker_alignment_origin = None
         self.marker_alignment_started = None
 
@@ -233,6 +234,8 @@ class LineControl:
             self.marker_accepted_pose = pose
             self.station += 1
             self.marker_ready = False
+            if self.station == 3:
+                self.final_locked_yaw = None
             if self.station in (1, 2, 3):
                 self.phase = 'conteo'
                 self.elapsed = 0.0
@@ -240,6 +243,7 @@ class LineControl:
         valid = (reading.get('ruta_negra') and reading.get('confianza_ruta', 0) >= 0.6
                  and reading.get('franja_cercana') == 0)
         values = (reading.get('desviacion'), reading.get('angulo_linea'))
+        valid = valid and all(isinstance(v, (int, float)) and math.isfinite(v) for v in values)
         if self.phase == 'conteo':
             if previous_motion:
                 self.elapsed += dt
@@ -261,12 +265,20 @@ class LineControl:
                     return 0.0, 0.0, 'TERCERA MARCA - DETENIDO'
                 self.phase = 'parada'
                 return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
-            if self.station == 3:
-                # La marca final ya fue confirmada: no volver a seguir ni a
-                # girar hacia la cinta durante el avance de posicionamiento.
+            if self.station == 3 and self.elapsed >= 5.0:
+                # Mantener el rumbo alcanzado, no un giro constante, para no
+                # seguir una nueva curva ni describir círculos durante 13 s.
+                if self.final_locked_yaw is None and pose is not None:
+                    self.final_locked_yaw = pose[2]
+                error = (0.0 if self.final_locked_yaw is None or pose is None else
+                         math.atan2(math.sin(self.final_locked_yaw-pose[2]),
+                                    math.cos(self.final_locked_yaw-pose[2])))
                 self.was_moving = True
-                return min(self.speed, 0.02), 0.0, f'MARCA FINAL: parar en {remaining:.1f} s'
+                return min(self.speed, 0.02), max(-.12, min(.12, error)), f'MARCA FINAL: RUMBO FIJO {remaining:.1f} s'
             if not valid:
+                if self.station == 3:
+                    self.was_moving = True
+                    return min(self.speed, 0.02), 0.0, f'MARCA FINAL: buscar cinta {remaining:.1f} s'
                 if self.cross_origin is None:
                     self.cross_origin = now
                 if now-self.cross_origin > 2.0:
