@@ -136,20 +136,17 @@ class LineControl:
             self.marker_accepted_pose = pose
             self.station += 1
             self.marker_ready = False
-            if self.station in (1, 3):
+            if self.station in (1, 2, 3):
                 self.phase = 'conteo'
                 self.elapsed = 0.0
                 self.cross_origin = None
-            elif self.station == 2:
-                self.phase = 'parada'
-                return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
         valid = (reading.get('ruta_negra') and reading.get('confianza_ruta', 0) >= 0.6
                  and reading.get('franja_cercana') == 0)
         values = (reading.get('desviacion'), reading.get('angulo_linea'))
         if self.phase == 'conteo':
             if previous_motion:
                 self.elapsed += dt
-            remaining = max(0.0, (self.final_delay if self.station == 3 else self.delays[0]) - self.elapsed)
+            remaining = max(0.0, (self.final_delay if self.station == 3 else self.delays[self.station - 1]) - self.elapsed)
             if remaining <= 0.0:
                 if self.station == 3:
                     self.phase = 'giro_final'
@@ -181,7 +178,7 @@ class LineControl:
                 return min(self.speed, 0.02), 0.0, f'MARCA {self.station}: parar en {remaining:.1f} s'
             self.cross_origin = None
         if not valid or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
-            self.red_time = self.clear_time = 0.0
+            self.red_time = 0.0
             self.visible_time = 0.0
             return self.recover(now, pose)
         self.search = None

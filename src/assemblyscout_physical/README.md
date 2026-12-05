@@ -106,8 +106,8 @@ HOME. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
 `yuji_device:=/dev/videoY` y `serial_port:=/dev/ttyUSB0`.
 
 El seguimiento está probado en la computadora. La primera marca ejecuta el
-avance ajustado de 3 s; la segunda se detiene al detectarla y necesita ajuste
-físico de posición. Las dos celdas usan sus poses locales guardadas, guardan foto
+avance ajustado de 3 s; la segunda también avanza 3 s antes de detenerse,
+pendiente de calibración física. Las dos celdas usan sus poses locales guardadas, guardan foto
 local en `~/Downloads` y regresan a HOME. Tras la tercera marca avanza hasta
 5 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
 necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
@@ -131,8 +131,8 @@ pruebas sin obstáculos que puedan quedar fuera de la vista de los sensores.
 El giro y las posiciones se estiman: no hay sensores de posición en los servos.
 Hacer las primeras pruebas con espacio libre y vigilar el brazo.
 
-La evasión implementada aún requiere validación física. Clasificación de piezas
-y agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
+La evasión implementada aún requiere validación física. La clasificación fiable
+de piezas físicas requiere validación y referencias. Ollama no es necesario en la
 Raspberry para los dos lanzamientos actuales.
 
 ## Transferencia de fotos a la computadora
@@ -146,6 +146,16 @@ python3 ~/assemblyscout_ws/src/assemblyscout_physical/assemblyscout_physical/pho
 ```
 
 Ambos equipos deben tener el mismo token secreto. La conexión es HTTP sin cifrado: usarla solo en una red local confiable. Tras reiniciar la computadora hay que volver a abrir el receptor; si cambia su IP, hay que actualizar `host` en la Raspberry y `--bind` en la computadora.
+
+## Análisis preliminar de fotos reales
+
+Con Ollama y `qwen3-vl:2b-instruct` disponibles en la computadora, iniciar en otra terminal:
+
+```bash
+python3 ~/assemblyscout_ws/src/assemblyscout_physical/assemblyscout_physical/physical_inspection_agent.py --directory CARPETA_FOTOS --watch
+```
+
+Al iniciar analiza la foto más reciente de cada celda y luego las nuevas. Guarda un HTML y un JSON por foto en `reportes_qwen` dentro de la carpeta de fotos. Si Ollama falla deja la foto pendiente y reintenta. Son observaciones preliminares, no certifican calidad ni sustituyen la clasificación validada; estos reportes se mantienen separados de la simulación y del chat de reportes existente.
 # Ajuste de posiciones del brazo en el robot
 
 Las posiciones se guardan por celda en `~/.config/assemblyscout/inspection_poses.json` de la computadora que ejecuta el robot. Si falta el archivo se usa para ambas celdas torreta 10°, hombro 90° y codo 160°. Un archivo inválido impide iniciar la inspección automática. HOME es 90°, 120°, 180°.

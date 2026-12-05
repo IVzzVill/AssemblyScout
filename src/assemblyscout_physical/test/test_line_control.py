@@ -99,7 +99,38 @@ def test_marker_rearm_requires_clear_and_odometry_distance():
     for tick in range(32, 48):
         ctl.step(tick*.1, reading(False), True, True, pose=(.13, 0, 0))
     ctl.step(4.9, reading(True), True, True, pose=(.13, 0, 0))
-    assert ctl.station == 2 and ctl.phase == 'parada'
+    assert ctl.station == 2 and ctl.phase == 'conteo'
+
+
+def test_second_station_advances_then_stops_before_inspection():
+    ctl = LineControl(delays=(.5, 3.0))
+    ctl.station = 1
+    assert ctl.step(0, reading(True), True, True)[0] > 0
+    assert ctl.station == 2 and ctl.phase == 'conteo'
+    for tick in range(1, 30):
+        assert ctl.step(tick * .1, reading(), True, True)[0] > 0
+    assert ctl.step(3.1, reading(), True, True)[:2] == (0, 0)
+    assert ctl.phase == 'parada'
+
+
+def test_second_station_stops_for_obstacle_during_approach():
+    ctl = LineControl()
+    ctl.station = 1
+    ctl.step(0, reading(True), True, True)
+    assert ctl.step(.1, reading(), True, True, obstacle=True)[:2] == (0, 0)
+    assert ctl.cross_failed
+
+
+def test_marker_rearms_when_blue_temporarily_disappears_after_station():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.marker_ready = False
+    ctl.marker_accepted_pose = (0, 0, 0)
+    for tick in range(13):
+        ctl.step(tick * .1, {}, True, True, pose=(.13, 0, 0))
+    assert ctl.marker_ready
+    ctl.step(1.4, reading(True), True, True, pose=(.13, 0, 0))
+    assert ctl.station == 3 and ctl.phase == 'conteo'
 
 
 def test_marker_never_rearms_during_red_countdown():
