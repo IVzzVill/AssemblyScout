@@ -3,7 +3,7 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.028, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=15.0, require_marker_odom=False):
+    def __init__(self, speed=0.028, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=18.0, require_marker_odom=False):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell

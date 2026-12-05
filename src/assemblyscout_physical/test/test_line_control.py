@@ -213,13 +213,13 @@ def test_final_marker_continues_without_tape_then_turns():
     assert ctl.step(5.3, {}, True, True, pose=(.05, 0, -.1))[1] < 0
 
 
-def test_final_default_runs_15_seconds_with_matching_distance_guard():
+def test_final_default_runs_18_seconds_with_matching_distance_guard():
     ctl = LineControl(require_marker_odom=True)
     ctl.station = 2
     ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
-    for tick in range(1, 150):
+    for tick in range(1, 180):
         assert ctl.step(tick * .1, {}, True, True, pose=(tick * .002, 0, 0))[0] > 0
-    assert ctl.step(15.1, {}, True, True, pose=(.302, 0, 0))[:2] == (0, 0)
+    assert ctl.step(18.1, {}, True, True, pose=(.362, 0, 0))[:2] == (0, 0)
     assert ctl.phase == 'giro_final'
 
 

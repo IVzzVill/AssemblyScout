@@ -18,10 +18,19 @@ PROMPT = ('Observa esta fotografía real de una pieza en una mesa. Describe lo q
           'Responde en español de forma breve e indica explícitamente si la imagen es insuficiente.')
 
 
-def analyze(path, endpoint='http://127.0.0.1:11434/api/chat'):
+def analyze(path, endpoint='http://127.0.0.1:11434/api/chat', reference=None):
     image = base64.b64encode(path.read_bytes()).decode('ascii')
+    images = [image]
+    prompt = PROMPT
+    if reference is not None:
+        images.insert(0, base64.b64encode(reference.read_bytes()).decode('ascii'))
+        prompt = ('La primera imagen es una referencia etiquetada como ensamblaje correcto '
+                  'por el operador; la segunda es la inspección actual de la misma celda. '
+                  'Compara solo características claramente visibles en ambas; diferencias de '
+                  'ángulo, luz u ocultamiento pueden impedir la comparación. La referencia '
+                  'no demuestra que otras imágenes sean correctas. ' + PROMPT)
     body = json.dumps({'model': 'qwen3-vl:2b-instruct', 'stream': False,
-                       'messages': [{'role': 'user', 'content': PROMPT, 'images': [image]}],
+                       'messages': [{'role': 'user', 'content': prompt, 'images': images}],
                        'options': {'temperature': 0, 'num_predict': 250}}).encode()
     request = urllib.request.Request(endpoint, data=body, headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=600) as response:
@@ -32,7 +41,7 @@ def analyze(path, endpoint='http://127.0.0.1:11434/api/chat'):
     return answer
 
 
-def save_report(image, report_dir, analysis):
+def save_report(image, report_dir, analysis, reference=None):
     match = NAME.fullmatch(image.name)
     if not match:
         raise ValueError('Nombre de imagen no válido')
@@ -40,6 +49,7 @@ def save_report(image, report_dir, analysis):
     data = {'imagen': image.name, 'celda': int(match.group(1)),
             'generado_en': datetime.now().isoformat(timespec='seconds'),
             'modelo': 'qwen3-vl:2b-instruct', 'analisis': analysis,
+            'referencia_correcta': str(reference) if reference else None,
             'estado': 'observacion_preliminar_requiere_revision_humana'}
     (report_dir / (image.stem + '.html')).write_text(
         '<!doctype html><meta charset="utf-8"><title>Inspección física</title>'
@@ -72,7 +82,9 @@ def main():
                 continue
             try:
                 print('Analizando:', image.name, flush=True)
-                print('Reporte:', save_report(image, reports, analyze(image)), flush=True)
+                reference = directory / 'referencias_correctas' / f'celda_{NAME.fullmatch(image.name).group(1)}.png'
+                reference = reference if reference.is_file() else None
+                print('Reporte:', save_report(image, reports, analyze(image, reference=reference), reference), flush=True)
             except (OSError, ValueError) as error:
                 print('Análisis pendiente:', image.name, str(error), flush=True)
         if not args.watch:

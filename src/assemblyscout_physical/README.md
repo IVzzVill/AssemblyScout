@@ -109,7 +109,7 @@ El seguimiento está probado en la computadora. La primera marca ejecuta el
 avance ajustado de 3 s; la segunda también avanza 3 s antes de detenerse,
 pendiente de calibración física. Las dos celdas usan sus poses locales guardadas, guardan foto
 local en `~/Downloads` y regresan a HOME. Tras la tercera marca avanza hasta
-15 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
+18 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
 necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
 reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.
@@ -156,7 +156,7 @@ Con Ollama y `qwen3-vl:2b-instruct` disponibles en la computadora, iniciar en ot
 python3 ~/assemblyscout_ws/src/assemblyscout_physical/assemblyscout_physical/physical_inspection_agent.py --directory CARPETA_FOTOS --watch
 ```
 
-Al iniciar analiza la foto más reciente de cada celda y luego las nuevas. Guarda un HTML y un JSON por foto en `reportes_qwen` dentro de la carpeta de fotos. Si Ollama falla deja la foto pendiente y reintenta. Son observaciones preliminares, no certifican calidad ni sustituyen la clasificación validada; estos reportes se mantienen separados de la simulación y del chat de reportes existente.
+Al iniciar analiza la foto más reciente de cada celda y luego las nuevas. Si existe `referencias_correctas/celda_1.png` o `celda_2.png` dentro de la carpeta, envía esa imagen etiquetada por el operador como ejemplo correcto junto con la foto actual. Esto aporta contexto, no entrena el modelo. Guarda un HTML y un JSON por foto en `reportes_qwen` dentro de la carpeta de fotos. Si Ollama falla deja la foto pendiente y reintenta. Son observaciones preliminares, no certifican calidad ni sustituyen la clasificación validada; estos reportes se mantienen separados de la simulación y del chat de reportes existente.
 # Ajuste de posiciones del brazo en el robot
 
 Las posiciones se guardan por celda en `~/.config/assemblyscout/inspection_poses.json` de la computadora que ejecuta el robot. Si falta el archivo se usa para ambas celdas torreta 10°, hombro 90° y codo 160°. Un archivo inválido impide iniciar la inspección automática. HOME es 90°, 120°, 180°.
