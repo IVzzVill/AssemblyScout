@@ -107,9 +107,9 @@ HOME. Para cambiar cámaras o serial usar `camera:=/dev/videoX`,
 
 El seguimiento está probado en la computadora. La primera marca ejecuta el
 avance ajustado de 3 s; la segunda se detiene al detectarla y necesita ajuste
-físico de posición. Las dos celdas usan la pose 10° / 90° / 160°, guardan foto
+físico de posición. Las dos celdas usan sus poses locales guardadas, guardan foto
 local en `~/Downloads` y regresan a HOME. Tras la tercera marca avanza hasta
-3 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
+5 s, se detiene y gira 90° a la derecha. La segunda inspección, el recorrido completo y el giro aún
 necesitan prueba física. Si la captura falla, el robot queda detenido y Enter
 reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.
@@ -131,9 +131,21 @@ pruebas sin obstáculos que puedan quedar fuera de la vista de los sensores.
 El giro y las posiciones se estiman: no hay sensores de posición en los servos.
 Hacer las primeras pruebas con espacio libre y vigilar el brazo.
 
-La evasión implementada aún requiere validación física. Clasificación de piezas,
-envío de fotos entre equipos y agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
+La evasión implementada aún requiere validación física. Clasificación de piezas
+y agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
 Raspberry para los dos lanzamientos actuales.
+
+## Transferencia de fotos a la computadora
+
+El launch físico inicia un proceso independiente que busca fotos `inspeccion_celda*.png` en `~/Downloads` de la Raspberry y las envía al receptor de la computadora. Conserva los originales, registra los archivos enviados y reintenta los pendientes mientras el launch siga activo. Una caída de red no bloquea el control del robot. Las fotos existentes que aún no estén registradas también se envían.
+
+La Raspberry lee `~/.config/assemblyscout/photo_transfer.json`, con `host`, `port` y `token`. El receptor debe estar abierto en la computadora antes de la inspección, por ejemplo:
+
+```bash
+python3 ~/assemblyscout_ws/src/assemblyscout_physical/assemblyscout_physical/photo_receiver.py --bind IP_COMPUTADORA --port 8765 --directory CARPETA_FOTOS --token-file ARCHIVO_TOKEN
+```
+
+Ambos equipos deben tener el mismo token secreto. La conexión es HTTP sin cifrado: usarla solo en una red local confiable. Tras reiniciar la computadora hay que volver a abrir el receptor; si cambia su IP, hay que actualizar `host` en la Raspberry y `--bind` en la computadora.
 # Ajuste de posiciones del brazo en el robot
 
 Las posiciones se guardan por celda en `~/.config/assemblyscout/inspection_poses.json` de la computadora que ejecuta el robot. Si falta el archivo se usa para ambas celdas torreta 10°, hombro 90° y codo 160°. Un archivo inválido impide iniciar la inspección automática. HOME es 90°, 120°, 180°.

@@ -38,11 +38,13 @@ def start_nodes(context):
                                'command_topic': '/physical/line/cmd_vel', 'enable_arm': True,
                                'use_imu_heading': True, 'imu_yaw_weight': 0.35,
                                'max_linear_mps': 0.085, 'max_angular_radps': 0.35}], output='screen')
+    transfer = Node(package='assemblyscout_physical', executable='photo_transfer',
+                    condition=IfCondition(LaunchConfiguration('drive')), output='screen')
     return [
         *[RegisterEventHandler(OnProcessExit(target_action=node,
                on_exit=[EmitEvent(event=Shutdown(reason='Componente de seguimiento cerrado'))]))
           for node in (camera, inspection_camera, viewer, bridge)],
-        camera, inspection_camera, bridge, viewer,
+        camera, inspection_camera, bridge, viewer, transfer,
     ]
 
 
