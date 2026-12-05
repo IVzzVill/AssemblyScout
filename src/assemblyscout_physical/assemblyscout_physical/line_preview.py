@@ -31,7 +31,7 @@ class LinePreview(Node):
         self.declare_parameter('auto_inspection', False)
         self.declare_parameter('calibration_mode', False)
         self.declare_parameter('final_turn_direction', -1)
-        self.declare_parameter('speed', 0.04)
+        self.declare_parameter('speed', 0.032)
         self.declare_parameter('station1_delay', 3.0)
         self.declare_parameter('station2_delay', 3.0)
         self.declare_parameter('final_delay', 5.0)
@@ -229,7 +229,8 @@ class LinePreview(Node):
             clear_for_resume = (self.ranges is not None and now-self.state_time <= .5 and
                                 all(.15 <= distance <= 2.0 for distance in self.ranges))
             linear, angular, label = self.control.step(now, self.reading, fresh, self.enabled, blocked, pose,
-                                                       allow_obstacle_resume=clear_for_resume)
+                                                       allow_obstacle_resume=clear_for_resume,
+                                                       search_clear=clear_for_resume if self.drive else True)
         if self.control.station != previous_station:
             self.get_logger().info(f'Marca confirmada {self.control.station}/3.')
         if self.drive:

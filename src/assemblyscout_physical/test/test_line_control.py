@@ -268,6 +268,29 @@ def test_short_search_allowed_when_leaving_station_without_near_line():
     assert v == 0 and 0 < abs(w) <= .12
 
 
+def test_missing_line_search_retries_bounded_around_same_origin():
+    ctl = LineControl()
+    ctl.step(0, {}, True, True, pose=(0, 0, 0))
+    assert ctl.step(.5, {}, True, True, pose=(0, 0, 0))[1] > 0
+    ctl.step(.6, {}, True, True, pose=(0, 0, .16))
+    ctl.step(.7, {}, True, True, pose=(0, 0, -.16))
+    ctl.step(.8, {}, True, True, pose=(0, 0, 0))
+    assert ctl.step(1.0, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(1.9, {}, True, True, pose=(0, 0, 0))[1] < 0
+    assert ctl.search_attempts == 2 and ctl.search_anchor == (0, 0, 0)
+
+
+def test_missing_line_does_not_search_with_unknown_clearance():
+    ctl = LineControl()
+    ctl.step(0, {}, True, True, pose=(0, 0, 0), search_clear=False)
+    assert ctl.step(.5, {}, True, True, pose=(0, 0, 0), search_clear=False)[:2] == (0, 0)
+    assert ctl.search_attempts == 0
+
+
+def test_lower_default_speed():
+    assert LineControl().step(0, reading(), True, True)[0] == .032
+
+
 def test_final_marker_seen_during_search_aligns_before_counting():
     ctl = armed()
     ctl.station = 2

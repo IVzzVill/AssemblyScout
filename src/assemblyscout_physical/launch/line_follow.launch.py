@@ -57,7 +57,7 @@ def generate_launch_description():
         DeclareLaunchArgument('calibration_mode', default_value='false'),
         DeclareLaunchArgument('final_turn_direction', default_value='-1'),
         DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
-        DeclareLaunchArgument('speed', default_value='0.04'),
+        DeclareLaunchArgument('speed', default_value='0.032'),
         DeclareLaunchArgument('station1_delay', default_value='3.0'),
         DeclareLaunchArgument('station2_delay', default_value='3.0'),
         DeclareLaunchArgument('final_delay', default_value='5.0'),

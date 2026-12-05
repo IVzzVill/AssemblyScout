@@ -3,7 +3,7 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.04, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=5.0, require_marker_odom=False):
+    def __init__(self, speed=0.032, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=5.0, require_marker_odom=False):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell
@@ -25,6 +25,9 @@ class LineControl:
         self.visible_time = 0.0
         self.search_ready = False
         self.search = None
+        self.search_anchor = None
+        self.search_attempts = 0
+        self.next_search_time = 0.0
         self.last_turn = 0.0
         self.filtered_offset = self.filtered_heading = None
         self.line_missing_since = None
@@ -41,21 +44,32 @@ class LineControl:
         self.marker_alignment_origin = None
         self.marker_alignment_started = None
 
-    def recover(self, now, pose):
-        # Un solo abanico, medido desde la orientación de inicio; nunca avanza.
+    def recover(self, now, pose, search_clear=True):
+        # Hasta dos abanicos alrededor del mismo origen, sin avanzar.
+        if not search_clear:
+            self.search = None
+            return 0.0, 0.0, 'BUSQUEDA EN ESPERA: SENSORES'
         if pose is None or not all(math.isfinite(v) for v in pose):
-            self.search_ready = False
             self.search = None
             return 0.0, 0.0, 'SIN ORIENTACION - DETENIDO'
         if self.search is None:
-            if not self.search_ready:
-                return 0.0, 0.0, 'SIN CINTA - DETENIDO'
+            if self.search_attempts >= 2:
+                return 0.0, 0.0, 'SIN RUTA TRAS BUSQUEDA - DETENIDO'
+            if now < self.next_search_time:
+                return 0.0, 0.0, 'BUSQUEDA: ESPERANDO SIGUIENTE INTENTO'
+            if self.search_anchor is None:
+                self.search_anchor = pose
             self.search_ready = False
-            self.search = [now, pose, 1 if self.last_turn >= 0 else -1, 0]
+            self.search_attempts += 1
+            direction = 1 if self.last_turn >= 0 else -1
+            if self.search_attempts == 2:
+                direction = -direction
+            self.search = [now, self.search_anchor, direction, 0]
         start, origin, direction, phase = self.search
         yaw = math.atan2(math.sin(pose[2]-origin[2]), math.cos(pose[2]-origin[2]))
         if now-start >= 8.0 or math.hypot(pose[0]-origin[0], pose[1]-origin[1]) > 0.03 or abs(yaw) > 0.25:
             self.search = None
+            self.next_search_time = now + 1.0
             return 0.0, 0.0, 'BUSQUEDA AGOTADA - DETENIDO'
         targets = (direction * 0.16, -direction * 0.16, 0.0)
         error = targets[phase]-yaw
@@ -63,6 +77,7 @@ class LineControl:
             phase += 1
             if phase == 3:
                 self.search = None
+                self.next_search_time = now + 1.0
                 return 0.0, 0.0, 'SIN RUTA TRAS ABANICO - DETENIDO'
             self.search[3] = phase
             error = targets[phase]-yaw
@@ -75,6 +90,9 @@ class LineControl:
         self.visible_time = 0.0
         self.search_ready = False
         self.search = None
+        self.search_anchor = None
+        self.search_attempts = 0
+        self.next_search_time = 0.0
 
     def resume_station(self):
         if self.phase != 'parada':
@@ -94,7 +112,8 @@ class LineControl:
         self.was_moving = False
         return True
 
-    def step(self, now, reading, fresh, enabled, obstacle=False, pose=None, allow_obstacle_resume=False):
+    def step(self, now, reading, fresh, enabled, obstacle=False, pose=None, allow_obstacle_resume=False,
+             search_clear=True):
         dt = 0.0 if self.last_time is None else max(0.0, min(0.2, now-self.last_time))
         self.last_time = now
         previous_motion = self.was_moving
@@ -239,8 +258,11 @@ class LineControl:
             if self.search is None and now-self.line_missing_since < .4:
                 return 0.0, 0.0, 'ESPERANDO CINTA - DETENIDO'
             self.filtered_offset = self.filtered_heading = None
-            return self.recover(now, pose)
+            return self.recover(now, pose, search_clear)
         self.search = None
+        self.search_anchor = None
+        self.search_attempts = 0
+        self.next_search_time = 0.0
         self.line_missing_since = None
         self.visible_time += dt
         if self.visible_time >= 0.3:
