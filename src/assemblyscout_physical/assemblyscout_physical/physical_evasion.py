@@ -17,6 +17,7 @@ class PhysicalEvasion:
         self.clear_since = None
         self.search_started = None
         self.search_index = 0
+        self.line_visible_since = None
 
     @property
     def active(self):
@@ -90,8 +91,13 @@ class PhysicalEvasion:
             if front < .115 or right < .115:
                 return self.fail('EVASION: OBSTACULO CERCANO')
             if line_visible:
-                self.phase = 'idle'
-                return 0.0, 0.0, 'EVASION COMPLETA - RUTA RECUPERADA'
+                if self.line_visible_since is None:
+                    self.line_visible_since = now
+                if now-self.line_visible_since >= .3:
+                    self.phase = 'idle'
+                    return 0.0, 0.0, 'EVASION COMPLETA - RUTA RECUPERADA'
+                return 0.0, 0.0, 'EVASION: CONFIRMANDO CINTA'
+            self.line_visible_since = None
             if now-self.search_started > 8:
                 return self.fail('EVASION: CINTA NO VISIBLE')
             targets = (.25, -.25, 0.0)

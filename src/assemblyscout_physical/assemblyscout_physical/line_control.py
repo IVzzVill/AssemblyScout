@@ -26,6 +26,8 @@ class LineControl:
         self.search_ready = False
         self.search = None
         self.last_turn = 0.0
+        self.filtered_offset = self.filtered_heading = None
+        self.line_missing_since = None
         self.marker_pose = None
         self.marker_accepted_pose = None
         self.cross_time = 0.0
@@ -63,11 +65,20 @@ class LineControl:
             error = targets[phase]-yaw
         return 0.0, max(-0.20, min(0.20, 2.0*error)), 'BUSCANDO CINTA EN ABANICO'
 
+    def reset_tracking(self):
+        self.filtered_offset = self.filtered_heading = None
+        self.last_turn = 0.0
+        self.line_missing_since = None
+        self.visible_time = 0.0
+        self.search_ready = False
+        self.search = None
+
     def resume_station(self):
         if self.phase != 'parada':
             return False
         self.phase = 'ruta'
         self.elapsed = 0.0
+        self.reset_tracking()
         return True
 
     def resume_image_interruption(self):
@@ -93,9 +104,7 @@ class LineControl:
                                      str(obstacle) if obstacle and isinstance(obstacle, str) else
                                      'OBSTACULO / SENSORES' if obstacle else 'SIN IMAGEN')
             self.red_time = self.clear_time = self.visible_time = 0.0
-            self.search = None
-            self.search_ready = False
-            self.last_turn = 0.0
+            self.reset_tracking()
             return 0.0, 0.0, ('PAUSA' if not enabled else 'OBSTACULO / SENSORES' if obstacle else 'SIN IMAGEN')
         if self.phase == 'fin':
             return 0.0, 0.0, 'RECORRIDO TERMINADO - R para reiniciar'
@@ -180,18 +189,40 @@ class LineControl:
         if not valid or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
             self.red_time = 0.0
             self.visible_time = 0.0
+            if self.line_missing_since is None:
+                self.line_missing_since = now
+            if self.search is None and now-self.line_missing_since < .4:
+                return 0.0, 0.0, 'ESPERANDO CINTA - DETENIDO'
+            self.filtered_offset = self.filtered_heading = None
             return self.recover(now, pose)
         self.search = None
+        self.line_missing_since = None
         self.visible_time += dt
         if self.visible_time >= 0.3:
             self.search_ready = True
         offset, heading = values
-        # Menos centrado agresivo sobre un punto adelantado; anticipar la curva.
-        target = max(-0.30, min(0.30, -0.40 * offset - 0.30 * heading))
-        change = 0.60 * (dt if dt > 0 else 0.05)
+        if self.filtered_offset is None:
+            self.filtered_offset, self.filtered_heading = offset, heading
+        else:
+            alpha = 1.0 - math.exp(-dt / .25)
+            self.filtered_offset += alpha * (offset - self.filtered_offset)
+            self.filtered_heading += alpha * (heading - self.filtered_heading)
+        offset, heading = self.filtered_offset, self.filtered_heading
+        # La cámara ve la curva antes de que llegue al eje de las ruedas.
+        # La banda cercana manda; la banda lejana solo aporta anticipación
+        # limitada y no debe invertir una corrección lateral significativa.
+        anticipation = max(-.05, min(.05, .10 * heading))
+        if abs(offset) > .08 and offset * anticipation < 0:
+            anticipation = 0.0
+        target = max(-0.22, min(0.22, -0.32 * offset - anticipation))
+        if abs(offset) < .035 and abs(heading) < .05:
+            target = 0.0
+        change = 0.35 * (dt if dt > 0 else 0.05)
         angular = self.last_turn + max(-change, min(change, target-self.last_turn))
         self.last_turn = angular
-        linear = self.speed * max(0.35, 1.0 - 0.65*abs(heading) - 0.5*abs(offset))
+        # Desacelerar al ver una curva permite girar sin avanzar tanto hacia
+        # su interior; sigue respetando las paradas por pérdida de cinta.
+        linear = self.speed * max(0.25, 1.0 - 1.5*abs(heading) - 0.7*abs(offset))
         self.was_moving = linear > 0
         label = 'SIGUIENDO AZUL'
         if self.phase == 'conteo':

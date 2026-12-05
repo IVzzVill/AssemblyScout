@@ -220,7 +220,10 @@ class LinePreview(Node):
                 line_visible = bool(self.reading.get('ruta_negra') and
                                     self.reading.get('confianza_ruta', 0) >= .6 and
                                     self.reading.get('franja_cercana') == 0)
+                was_evading = self.evasion.active
                 linear, angular, label = self.evasion.step(now, pose, *self.ranges, line_visible)
+                if was_evading and not self.evasion.active:
+                    self.control.reset_tracking()
         else:
             linear, angular, label = self.control.step(now, self.reading, fresh, self.enabled, blocked, pose)
         if self.control.station != previous_station:

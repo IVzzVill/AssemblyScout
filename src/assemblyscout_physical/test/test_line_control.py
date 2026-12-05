@@ -200,11 +200,12 @@ def armed():
 
 def test_fan_has_no_forward_motion_and_reverses_at_limit():
     ctl = armed()
-    assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[:2] == (0, .2)
-    assert ctl.step(.7, {}, True, True, pose=(0, 0, .30))[1] < 0
-    assert ctl.step(.8, {}, True, True, pose=(0, 0, -.30))[1] > 0
-    assert ctl.step(.9, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
-    assert ctl.step(1, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[:2] == (0, .2)
+    assert ctl.step(1.2, {}, True, True, pose=(0, 0, .30))[1] < 0
+    assert ctl.step(1.3, {}, True, True, pose=(0, 0, -.30))[1] > 0
+    assert ctl.step(1.4, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(1.5, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
 
 
 def test_fan_timeout_and_missing_odom_stop():
@@ -212,8 +213,23 @@ def test_fan_timeout_and_missing_odom_stop():
         assert armed().step(.6, {}, True, True, pose=pose)[:2] == (0, 0)
     ctl = armed()
     ctl.step(.6, {}, True, True, pose=(0, 0, 0))
-    assert ctl.step(9, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    ctl.step(1.1, {}, True, True, pose=(0, 0, 0))
+    assert ctl.step(9.2, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
     assert ctl.step(10, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+
+
+def test_brief_loss_stops_then_recovers_without_fan():
+    ctl = armed()
+    assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(.7, reading(), True, True, pose=(0, 0, 0))[0] > 0
+    assert ctl.search is None
+
+
+def test_noisy_line_does_not_instantly_reverse_steering():
+    ctl = LineControl()
+    for i in range(10):
+        ctl.step(i*.1, reading(offset=.4), True, True)
+    assert ctl.step(1, reading(offset=-.4), True, True)[1] < 0
 
 
 def test_fan_cancelled_by_obstacle_and_recovers_visible_line():
@@ -231,3 +247,20 @@ def test_curves_slow_down_and_distant_line_does_not_start_motion():
     data['franja_cercana'] = 1
     v, w, _ = LineControl().step(0, data, True, True)
     assert v == 0 and w == 0
+
+
+def test_sharp_curve_slows_before_reaching_it_and_favors_near_line():
+    straight = LineControl().step(0, reading(), True, True)[0]
+    data = reading(offset=.2)
+    data['angulo_linea'] = -.8
+    ctl = LineControl()
+    for tick in range(10):
+        velocity, turn, _ = ctl.step(tick * .1, data, True, True)
+    assert velocity < straight * .5
+    assert turn < 0  # el tramo lejano no invierte el centrado cercano
+
+
+def test_curve_loss_never_continues_forward():
+    ctl = armed()
+    assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[0] == 0
+    assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[0] == 0

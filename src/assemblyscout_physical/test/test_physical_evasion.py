@@ -11,6 +11,8 @@ def test_bounded_right_avoidance_and_route_recovery():
     assert ev.step(1.2, (.13, 0, -.2), .20, .4, True)[1] > 0
     assert ev.step(1.4, (.13, 0, -.02), .20, .4, True)[:2] == (0, 0)
     assert ev.step(1.5, (.13, 0, -.02), .20, .4, True)[:2] == (0, 0)
+    assert ev.active
+    assert ev.step(1.9, (.13, 0, -.02), .20, .4, True)[:2] == (0, 0)
     assert not ev.active
 
 
