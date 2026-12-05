@@ -115,7 +115,7 @@ reintenta. `auto_inspection:=false` deja las celdas en espera manual; sin
 `drive:=true` solo se muestra la C920 y no se abre el puente.
 
 El detector físico exige barra roja ancha y transversal junto a la cinta azul,
-confirmada en tres imágenes; muestra `MARCAS n/3`. Para volver a contar después
+confirmada en dos de las últimas tres imágenes recientes; muestra `MARCAS n/3`. Para volver a contar después
 de una marca debe desaparecer durante un segundo y la odometría indicar al
 menos 12 cm desde ella. Los umbrales requieren calibración con la pista real.
 
@@ -134,3 +134,16 @@ Hacer las primeras pruebas con espacio libre y vigilar el brazo.
 La evasión implementada aún requiere validación física. Clasificación de piezas,
 envío de fotos entre equipos y agente de reportes físicos son trabajo futuro. Ollama no es necesario en la
 Raspberry para los dos lanzamientos actuales.
+# Ajuste de posiciones del brazo en el robot
+
+Las posiciones se guardan por celda en `~/.config/assemblyscout/inspection_poses.json` de la computadora que ejecuta el robot. Si falta el archivo se usa para ambas celdas torreta 10°, hombro 90° y codo 160°. Un archivo inválido impide iniciar la inspección automática. HOME es 90°, 120°, 180°.
+
+Con la Raspberry y el robot preparados, iniciar el recorrido en modo de ajuste:
+
+```bash
+ros2 launch assemblyscout_physical line_follow.launch.py drive:=true calibration_mode:=true
+```
+
+En otra terminal con ROS y el workspace cargados, ejecutar `ros2 run assemblyscout_physical station_calibrator`. Al detenerse en cada celda, usar `t 10`, `h 90`, `c 160` (con los ángulos deseados), `estado` y `guardar`. La cámara Yuji permite observar la posición. El estado indica órdenes recibidas por el firmware, no la posición física medida. Tras guardar, ordenar `t 90`, `h 120`, `c 180`, esperar al menos 12 segundos y confirmar visualmente que terminó el movimiento; pulsar Espacio en la ventana de la ruta. Repetir en la segunda celda. En este modo no se toma foto automáticamente.
+
+Para usar las posiciones guardadas, reiniciar con `ros2 launch assemblyscout_physical line_follow.launch.py drive:=true`. Los valores locales no se sincronizan con Git: deben copiarse si se cambia de computadora.

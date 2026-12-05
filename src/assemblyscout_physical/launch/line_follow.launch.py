@@ -20,6 +20,7 @@ def start_nodes(context):
                   parameters=[{key: ParameterValue(LaunchConfiguration(key), value_type=kind)
                                for key, kind in [('drive', bool), ('speed', float),
                                                  ('auto_inspection', bool),
+                                                 ('calibration_mode', bool),
                                                  ('final_turn_direction', int),
                                                  ('station1_delay', float), ('station2_delay', float),
                                                  ('final_delay', float),
@@ -51,6 +52,7 @@ def generate_launch_description():
         DeclareLaunchArgument('yuji_device', default_value='/dev/v4l/by-id/usb-Web_Camera_Web_Camera_202604081837-video-index0'),
         DeclareLaunchArgument('drive', default_value='false'),
         DeclareLaunchArgument('auto_inspection', default_value='true'),
+        DeclareLaunchArgument('calibration_mode', default_value='false'),
         DeclareLaunchArgument('final_turn_direction', default_value='-1'),
         DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
         DeclareLaunchArgument('speed', default_value='0.04'),

@@ -20,5 +20,6 @@ setup(
     maintainer_email='ivanvazquezv@icloud.com',
     description='Arranque separado del robot físico AssemblyScout.',
     license='Apache-2.0',
-    entry_points={'console_scripts': ['line_preview = assemblyscout_physical.line_preview:main']},
+    entry_points={'console_scripts': ['line_preview = assemblyscout_physical.line_preview:main',
+                                      'station_calibrator = assemblyscout_physical.station_calibrator:main']},
 )

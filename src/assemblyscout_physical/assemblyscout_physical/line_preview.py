@@ -17,9 +17,11 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import Float64, String
 from assemblyscout_autonomy.line_vision import analyze_frame
 from .line_control import LineControl
-from .station_arm import INSPECTION_WAIT_SECONDS, HomeSequence, StationArm, capture_due, cell_offsets
+from .station_arm import INSPECTION_WAIT_SECONDS, HomeSequence, StationArm, capture_due, cell_offsets, inspection_wait
 from .physical_markers import detect_marker, MarkerConfirmation
 from .physical_evasion import PhysicalEvasion
+from .pose_store import load_poses
+from .station_arm import HOME_DEG
 
 
 class LinePreview(Node):
@@ -27,6 +29,7 @@ class LinePreview(Node):
         super().__init__('physical_line_preview')
         self.declare_parameter('drive', False)
         self.declare_parameter('auto_inspection', False)
+        self.declare_parameter('calibration_mode', False)
         self.declare_parameter('final_turn_direction', -1)
         self.declare_parameter('speed', 0.04)
         self.declare_parameter('station1_delay', 3.0)
@@ -35,7 +38,13 @@ class LinePreview(Node):
         self.declare_parameter('station1_distance', 0.12)
         self.declare_parameter('station2_distance', 0.12)
         self.drive = self.get_parameter('drive').value
-        self.auto_inspection = self.get_parameter('auto_inspection').value
+        self.calibration_mode = self.get_parameter('calibration_mode').value
+        self.auto_inspection = self.get_parameter('auto_inspection').value and not self.calibration_mode
+        if self.calibration_mode and not self.drive:
+            raise ValueError('calibration_mode requiere drive:=true')
+        self.poses = load_poses() if self.drive and self.auto_inspection else None
+        self.calibration_saved_station = None
+        self.home_targets_since = None
         speed = float(self.get_parameter('speed').value)
         delays = tuple(float(self.get_parameter(k).value) for k in ('station1_delay', 'station2_delay'))
         distances = tuple(float(self.get_parameter(k).value) for k in ('station1_distance', 'station2_distance'))
@@ -85,6 +94,8 @@ class LinePreview(Node):
             cv2.namedWindow('Yuji - Inspeccion', cv2.WINDOW_NORMAL)
             cv2.resizeWindow('Yuji - Inspeccion', 640, 480)
         self.create_subscription(String, '/physical/esp32_state', self.state, 10)
+        if self.calibration_mode:
+            self.create_subscription(String, '/physical/calibration/saved', self.calibration_saved, 10)
         cv2.namedWindow('AssemblyScout - Cinta real', cv2.WINDOW_NORMAL)
         cv2.resizeWindow('AssemblyScout - Cinta real', 1280, 580)
         self.create_timer(0.05, self.tick)
@@ -149,8 +160,28 @@ class LinePreview(Node):
             values = [data.get(k) for k in ('front_m', 'right_m')]
             self.ranges = values if all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in values) else None
             self.state_time = time.monotonic()
+            targets = data.get('arm')
+            home = isinstance(targets, dict) and all(
+                isinstance(targets.get(joint+'_deg'), (int, float))
+                and abs(targets[joint+'_deg']-angle) < .2 for joint, angle in HOME_DEG.items())
+            if home and self.calibration_saved_station == self.control.station:
+                if self.home_targets_since is None:
+                    self.home_targets_since = self.state_time
+            else:
+                self.home_targets_since = None
         except (ValueError, TypeError, AttributeError):
             self.ranges = None
+            self.home_targets_since = None
+
+    def calibration_saved(self, message):
+        try:
+            data = json.loads(message.data)
+            if (self.calibration_mode and self.control.phase == 'parada'
+                    and self.control.station in (1, 2) and data.get('station') == self.control.station):
+                self.calibration_saved_station = self.control.station
+                self.home_targets_since = None
+        except (ValueError, TypeError, AttributeError):
+            pass
 
     def odometry(self, message):
         p = message.pose.pose.position
@@ -169,6 +200,7 @@ class LinePreview(Node):
         if self.drive:
             if now-self.state_time > 0.5 or self.ranges is None:
                 blocked = 'SENSORES SIN DATOS'
+                self.home_targets_since = None
             elif self.ranges[0] < 0.09:
                 blocked = 'OBSTACULO FRENTE'
             elif self.ranges[1] < 0.09:
@@ -201,14 +233,16 @@ class LinePreview(Node):
                 self.drive and self.auto_inspection, self.enabled, self.control.phase, self.control.station,
                 blocked, now-self.image_time <= 0.5,
                 all(pub.get_subscription_count() > 0 for pub in self.arm_cmd.values())):
-            for joint, offset in cell_offsets(self.control.station).items():
+            for joint, offset in cell_offsets(self.control.station, self.poses).items():
                 self.arm_cmd[joint].publish(Float64(data=offset))
             self.station_arm.sent = True
             self.arm_started = now
-            self.get_logger().info(f'Orden enviada: celda {self.control.station}, torreta 10, hombro 90, codo 160 grados.')
+            self.home_sequence = HomeSequence(self.poses[str(self.control.station)])
+            self.get_logger().info(f'Orden de inspeccion celda {self.control.station}: {self.poses[str(self.control.station)]}')
         if capture_due(now, self.arm_started, self.station_arm.sent, self.capture_attempted,
                        self.drive and self.auto_inspection and self.enabled and self.control.phase == 'parada'
-                       and self.control.station in (1, 2) and not blocked):
+                       and self.control.station in (1, 2) and not blocked,
+                       inspection_wait(self.poses[str(self.control.station)]) if self.poses and self.control.station in (1, 2) else INSPECTION_WAIT_SECONDS):
             self.capture_attempted = True
             self.save_inspection(now)
         home_permitted = (self.drive and self.auto_inspection and self.enabled and self.control.phase == 'parada'
@@ -233,18 +267,24 @@ class LinePreview(Node):
             self.photo_message = ''
             self.get_logger().info('Inspeccion terminada; continuando ruta.')
         if self.drive and self.control.phase == 'parada' and self.control.station in (1, 2):
-            if not self.auto_inspection:
-                label = 'CELDA 1: AJUSTE MANUAL - BASE DETENIDA'
+            if self.calibration_mode:
+                label = (f'CELDA {self.control.station}: GUARDADA - VUELVE A HOME'
+                         if self.calibration_saved_station == self.control.station else
+                         f'CELDA {self.control.station}: AJUSTE MANUAL - GUARDA POSE')
+            elif not self.auto_inspection:
+                label = f'CELDA {self.control.station}: AJUSTE MANUAL - BASE DETENIDA'
             elif not self.station_arm.sent:
                 label = 'CELDA 1: ESPERANDO BRAZO / SENSORES'
             elif self.photo_at is None:
                 label = ('FOTO FALLIDA - ENTER PARA REINTENTAR' if self.capture_attempted else
-                         f'CELDA {self.control.station}: FOTO EN {max(0, INSPECTION_WAIT_SECONDS-(now-self.arm_started)):.1f} s')
+                         f'CELDA {self.control.station}: FOTO EN {max(0, inspection_wait(self.poses[str(self.control.station)])-(now-self.arm_started)):.1f} s')
             elif not self.home_sequence.ready(now):
                 label = 'REGRESO A HOME POR ARTICULACIONES'
             else:
                 label = 'HOME ORDENADO - ESPERANDO CONDICIONES'
-        self.status.publish(String(data=json.dumps({'estado': label, 'celda': self.control.station, 'velocidad': linear, 'giro': angular, 'motores': self.drive and self.enabled})))
+        self.status.publish(String(data=json.dumps({'estado': label, 'celda': self.control.station, 'fase': self.control.phase,
+            'calibracion': self.calibration_mode, 'habilitado': self.enabled, 'bloqueo': blocked,
+            'imagen_reciente': fresh, 'velocidad': linear, 'giro': angular, 'motores': self.drive and self.enabled})))
         if self.frame is None:
             display = np.zeros((480, 1280, 3), dtype=np.uint8)
         else:
@@ -273,8 +313,10 @@ class LinePreview(Node):
                     self.control.resume_image_interruption()
             elif (self.control.phase == 'parada' and self.enabled and not blocked
                   and now-self.image_time <= 0.5 and
-                  (not self.drive or not self.auto_inspection or (self.station_arm.sent and self.photo_saved
-                                                 and self.home_sequence.ready(now)))):
+                  ((self.calibration_mode and self.calibration_saved_station == self.control.station
+                    and self.home_targets_since is not None and now-self.home_targets_since >= 12.0)
+                   or (not self.calibration_mode and (not self.drive or not self.auto_inspection or (self.station_arm.sent and self.photo_saved
+                                                 and self.home_sequence.ready(now)))))):
                 self.control.resume_station()
             elif self.control.phase == 'parada' and self.enabled:
                 pass
@@ -296,6 +338,8 @@ class LinePreview(Node):
             self.photo_at = None
             self.home_at = None
             self.home_sequence = HomeSequence()
+            self.calibration_saved_station = None
+            self.home_targets_since = None
             self.enabled = not self.drive
             self.stop()
         elif key in (ord('q'), ord('Q'), 27) or cv2.getWindowProperty('AssemblyScout - Cinta real', cv2.WND_PROP_VISIBLE) < 1:

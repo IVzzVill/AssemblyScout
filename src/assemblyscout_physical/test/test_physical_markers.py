@@ -23,14 +23,25 @@ def test_rejects_red_speck_thin_line_and_bar_away_from_blue():
         assert detect_marker(image) is None
 
 
-def test_candidate_requires_three_distinct_frames():
+def test_candidate_requires_two_fresh_frames_and_tolerates_one_gap():
     detector = MarkerConfirmation()
-    assert not detector.update(True)
-    assert not detector.update(True)
-    assert not detector.update(False)
-    assert not detector.update(True)
-    assert not detector.update(True)
-    assert detector.update(True)
+    assert not detector.update(True, 0.0)
+    assert not detector.update(False, 0.06)
+    assert detector.update(True, 0.12)
+    assert not detector.update(False, 0.18)
+    assert not detector.update(True, 1.0)
+    assert detector.update(True, 1.06)
+
+
+def test_marker_detected_in_middle_of_roi_but_not_at_top():
+    image = frame()
+    cv2.rectangle(image, (300, 250), (340, 440), (255, 0, 0), -1)
+    cv2.rectangle(image, (240, 330), (400, 343), (0, 0, 255), -1)
+    assert detect_marker(image) is not None
+    image = frame()
+    cv2.rectangle(image, (300, 250), (340, 440), (255, 0, 0), -1)
+    cv2.rectangle(image, (240, 245), (400, 258), (0, 0, 255), -1)
+    assert detect_marker(image) is None
 
 
 def test_rejects_red_bar_without_crossing_blue():

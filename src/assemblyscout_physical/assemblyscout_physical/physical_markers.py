@@ -1,6 +1,8 @@
 """Detector de barras de estación para cámara física, independiente de Gazebo."""
 import cv2
 import numpy as np
+from collections import deque
+import time
 
 
 def detect_marker(frame):
@@ -17,7 +19,7 @@ def detect_marker(frame):
     for contour in contours:
         x, y, w, h = cv2.boundingRect(contour)
         if (cv2.contourArea(contour) < 160 or h < 6 or w < width*.10 or w < 2.5*h
-                or y+h < roi.shape[0]*.68):
+                or y+h < roi.shape[0]*.50):
             continue
         # La cinta azul debe encontrarse junto a la barra y cruzar su zona
         # interior, incluso si el rojo tapa el tramo de azul justo debajo.
@@ -37,11 +39,15 @@ def detect_marker(frame):
 
 
 class MarkerConfirmation:
-    """Tres imágenes consecutivas; nunca contar varios ticks del mismo frame."""
-    def __init__(self, frames=3):
-        self.frames = frames
-        self.count = 0
+    """Dos candidatos en tres cuadros recientes; exige candidato actual."""
+    def __init__(self, window_seconds=.30):
+        self.window_seconds = window_seconds
+        self.recent = deque(maxlen=3)
 
-    def update(self, detected):
-        self.count = self.count+1 if detected else 0
-        return self.count >= self.frames
+    def update(self, detected, now=None):
+        now = time.monotonic() if now is None else now
+        if self.recent and (now < self.recent[-1][0] or now-self.recent[-1][0] > self.window_seconds):
+            self.recent.clear()
+        self.recent.append((now, bool(detected)))
+        return bool(detected) and sum(flag for stamp, flag in self.recent
+                                      if 0 <= now-stamp <= self.window_seconds) >= 2
