@@ -119,9 +119,7 @@ pero no sustituye la clasificación registrada.
 ## Integración física — avance del 5 de diciembre de 2026
 
 El robot físico sigue la cinta azul, reconoce tres marcas rojas y realiza dos
-inspecciones con el brazo y la cámara Yuji. En la tercera marca avanza durante
-18 segundos: los primeros 5 mantiene el seguimiento de la línea y después
-conserva el rumbo durante 13 segundos; se detiene y gira 90° a la derecha.
+inspecciones con el brazo y la cámara Yuji. E
 La evasión de obstáculos se ha probado en el montaje físico y sigue sujeta a
 las condiciones de los sensores y la pista.
 
