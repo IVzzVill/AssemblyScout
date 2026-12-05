@@ -191,6 +191,26 @@ def test_final_marker_without_tape_stops_when_odometry_lost():
     assert ctl.cross_failed
 
 
+def test_final_distance_limit_stops_then_turns_without_route():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, True, True, pose=(.15, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'giro_final' and not ctl.cross_failed
+    assert ctl.step(.2, {}, True, True, pose=(.15, 0, 0))[:2] == (0, 0)
+    assert ctl.step(.3, {}, True, True, pose=(.15, 0, -.1))[1] < 0
+    assert ctl.step(.4, {}, True, True, pose=(.15, 0, -1.56))[:2] == (0, 0)
+    assert ctl.phase == 'fin'
+
+
+def test_final_distance_limit_does_not_bypass_obstacle():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station = 2
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, True, True, obstacle=True, pose=(.15, 0, 0))[:2] == (0, 0)
+    assert ctl.phase == 'conteo' and ctl.cross_failed
+
+
 def armed():
     ctl = LineControl()
     for i in range(6):
@@ -249,15 +269,15 @@ def test_curves_slow_down_and_distant_line_does_not_start_motion():
     assert v == 0 and w == 0
 
 
-def test_sharp_curve_slows_before_reaching_it_and_favors_near_line():
+def test_sharp_curve_slows_without_stalling_and_follows_curve_direction():
     straight = LineControl().step(0, reading(), True, True)[0]
-    data = reading(offset=.2)
-    data['angulo_linea'] = -.8
+    data = reading(offset=-.115)
+    data['angulo_linea'] = .458
     ctl = LineControl()
     for tick in range(10):
         velocity, turn, _ = ctl.step(tick * .1, data, True, True)
-    assert velocity < straight * .5
-    assert turn < 0  # el tramo lejano no invierte el centrado cercano
+    assert straight * .65 <= velocity < straight
+    assert turn < 0  # curva hacia la derecha como en la imagen física
 
 
 def test_curve_loss_never_continues_forward():

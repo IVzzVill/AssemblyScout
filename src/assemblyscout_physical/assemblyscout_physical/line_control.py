@@ -155,6 +155,16 @@ class LineControl:
         if self.phase == 'conteo':
             if previous_motion:
                 self.elapsed += dt
+            if self.station == 3 and self.require_marker_odom:
+                if (pose is None or self.marker_accepted_pose is None
+                        or not all(math.isfinite(v) for v in pose)):
+                    self.cross_failed = True
+                    self.cross_reason = 'SIN ODOMETRIA'
+                    return 0.0, 0.0, 'MARCA FINAL: SIN ODOMETRIA - DETENIDO'
+                if math.hypot(pose[0]-self.marker_accepted_pose[0],
+                              pose[1]-self.marker_accepted_pose[1]) >= .15:
+                    self.phase = 'giro_final'
+                    return 0.0, 0.0, 'MARCA FINAL: LIMITE DE AVANCE - INICIAR GIRO'
             remaining = max(0.0, (self.final_delay if self.station == 3 else self.delays[self.station - 1]) - self.elapsed)
             if remaining <= 0.0:
                 if self.station == 3:
@@ -164,17 +174,6 @@ class LineControl:
                 return 0.0, 0.0, f'PARADA CELDA {self.station} - ESPACIO PARA CONTINUAR'
             if not valid:
                 if self.station == 3:
-                    if self.require_marker_odom:
-                        if (pose is None or self.marker_accepted_pose is None
-                                or not all(math.isfinite(v) for v in pose)):
-                            self.cross_failed = True
-                            self.cross_reason = 'SIN ODOMETRIA'
-                            return 0.0, 0.0, 'MARCA FINAL: SIN ODOMETRIA - DETENIDO'
-                        if math.hypot(pose[0]-self.marker_accepted_pose[0],
-                                      pose[1]-self.marker_accepted_pose[1]) > .15:
-                            self.cross_failed = True
-                            self.cross_reason = 'DISTANCIA EXCEDIDA'
-                            return 0.0, 0.0, 'MARCA FINAL: DISTANCIA EXCEDIDA - DETENIDO'
                     self.was_moving = True
                     return min(self.speed, 0.02), 0.0, f'MARCA FINAL: parar en {remaining:.1f} s'
                 if self.cross_origin is None:
@@ -208,21 +207,18 @@ class LineControl:
             self.filtered_offset += alpha * (offset - self.filtered_offset)
             self.filtered_heading += alpha * (heading - self.filtered_heading)
         offset, heading = self.filtered_offset, self.filtered_heading
-        # La cámara ve la curva antes de que llegue al eje de las ruedas.
-        # La banda cercana manda; la banda lejana solo aporta anticipación
-        # limitada y no debe invertir una corrección lateral significativa.
-        anticipation = max(-.05, min(.05, .10 * heading))
-        if abs(offset) > .08 and offset * anticipation < 0:
-            anticipation = 0.0
-        target = max(-0.22, min(0.22, -0.32 * offset - anticipation))
+        # El desplazamiento lateral y la dirección de la curva participan:
+        # suprimir la pendiente cuando discrepa del offset puede ordenar un
+        # giro opuesto a la curva visible.
+        target = max(-0.22, min(0.22, -0.30 * offset - 0.22 * heading))
         if abs(offset) < .035 and abs(heading) < .05:
             target = 0.0
         change = 0.35 * (dt if dt > 0 else 0.05)
         angular = self.last_turn + max(-change, min(change, target-self.last_turn))
         self.last_turn = angular
-        # Desacelerar al ver una curva permite girar sin avanzar tanto hacia
-        # su interior; sigue respetando las paradas por pérdida de cinta.
-        linear = self.speed * max(0.25, 1.0 - 1.5*abs(heading) - 0.7*abs(offset))
+        # Una velocidad demasiado baja puede no vencer la fricción de las
+        # ruedas. El mínimo se escala con la velocidad elegida por el usuario.
+        linear = self.speed * max(0.65, 1.0 - 0.65*abs(heading) - 0.5*abs(offset))
         self.was_moving = linear > 0
         label = 'SIGUIENDO AZUL'
         if self.phase == 'conteo':
