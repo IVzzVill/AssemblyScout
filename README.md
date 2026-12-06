@@ -10,6 +10,8 @@ la siguiente etapa del proyecto.
 
 ## Simulación concluida
 
+[Ver video de la simulación](https://drive.google.com/file/d/11u15mEGWPBkrLcIyDkI6I5gv2Fv5IvE5/view?usp=sharing)
+
 La simulación completa valida este flujo:
 
 1. La cámara baja del chasis detecta la cinta azul y guía la base por rectas y

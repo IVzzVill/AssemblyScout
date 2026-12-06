@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import messagebox, scrolledtext
 import urllib.request
 import webbrowser
+from PIL import Image, ImageTk
 
 
 def load_reports(root):
@@ -85,6 +86,7 @@ class PhysicalChat:
         controls = tk.Frame(root, bg='#101820')
         controls.pack(fill='x', padx=14, pady=4)
         tk.Button(controls, text='Ver último reporte', command=self.open_latest).pack(side='left')
+        tk.Button(controls, text='Abrir HTML', command=self.open_html).pack(side='left', padx=8)
         tk.Button(controls, text='Actualizar', command=self.update_status).pack(side='left', padx=8)
         entry_row = tk.Frame(root, bg='#101820')
         entry_row.pack(fill='x', padx=14, pady=(4, 14))
@@ -112,6 +114,58 @@ class PhysicalChat:
         self.root.after(5000, self.status_tick)
 
     def open_latest(self):
+        report = self.report_dir / 'ultimo'
+        json_path = report / 'resultado.json'
+        if not json_path.is_file():
+            messagebox.showinfo('Sin reporte', 'Aún no hay un reporte completo de las dos celdas para abrir.')
+            return
+        try:
+            data = json.loads(json_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as error:
+            messagebox.showerror('Reporte inválido', f'No se pudo leer el reporte:\n{error}')
+            return
+        window = tk.Toplevel(self.root)
+        window.title('AssemblyScout — Último reporte')
+        window.geometry('900x720')
+        window.configure(bg='#f4f6f8')
+        tk.Label(window, text='Reporte de inspección AssemblyScout', font=('Sans', 18, 'bold'),
+                 bg='#f4f6f8', fg='#18212b').pack(pady=(12, 2))
+        tk.Label(window, text=f"Recorrido: {data.get('recorrido_id', 'sin ID')} · {data.get('generado_en', '')}",
+                 bg='#f4f6f8', fg='#394754').pack(pady=(0, 10))
+        body = tk.Frame(window, bg='#f4f6f8')
+        body.pack(fill='both', expand=True, padx=12, pady=4)
+        window._images = []
+        for cell in ('1', '2'):
+            card = tk.Frame(body, bg='white', bd=1, relief='solid')
+            card.pack(side='left', fill='both', expand=True, padx=6, pady=6)
+            tk.Label(card, text=f'Celda {cell}', font=('Sans', 15, 'bold'), bg='white',
+                     fg='#18212b').pack(anchor='w', padx=10, pady=(10, 4))
+            image_path = report / f'celda_{cell}.png'
+            if image_path.is_file():
+                try:
+                    image = Image.open(image_path).convert('RGB')
+                    image.thumbnail((390, 300))
+                    photo = ImageTk.PhotoImage(image)
+                    window._images.append(photo)
+                    tk.Label(card, image=photo, bg='#20252b').pack(padx=10, pady=5)
+                except (OSError, ValueError):
+                    tk.Label(card, text='Imagen no disponible', bg='white').pack(pady=20)
+            finding = data.get('celdas', {}).get(cell, {})
+            result = finding.get('resultado', 'pendiente')
+            if result == 'correcto':
+                label = 'Resultado: correcto'
+            elif result in ('error_1', 'error_2'):
+                label = f'Resultado: {result.replace("_", " ").title()}'
+            else:
+                label = 'Resultado: pendiente'
+            tk.Label(card, text=label, font=('Sans', 12, 'bold'), bg='white',
+                     fg='#16703a' if result == 'correcto' else '#a34b00').pack(anchor='w', padx=10, pady=(5, 2))
+            tk.Label(card, text=finding.get('descripcion', 'Sin descripción.'), wraplength=380,
+                     justify='left', bg='white', fg='#18212b').pack(anchor='w', padx=10, pady=(2, 10))
+        tk.Label(window, text=data.get('analisis_vlm_local', ''), wraplength=820, justify='left',
+                 bg='#e9eef2', fg='#18212b', padx=12, pady=10).pack(fill='x', padx=18, pady=10)
+
+    def open_html(self):
         path = self.report_dir / 'ultimo' / 'reporte.html'
         if not path.is_file():
             messagebox.showinfo('Sin reporte', 'Aún no hay un reporte completo de las dos celdas para abrir.')
