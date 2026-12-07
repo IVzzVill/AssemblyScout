@@ -42,9 +42,10 @@ def test_model_suggestion_never_becomes_confirmed_result(tmp_path, monkeypatch):
     result = classify_with_catalog(image, 1, tmp_path)
     assert result['sugerencia_modelo'] == 'error_1'
     assert result['resultado'] == 'pendiente_revision'
-    assert result['criticidad'] == 'sin determinar'
+    assert result['criticidad'] == 'leve'
     assert len(captured['messages'][0]['images']) == 4
-    assert 'sin jefatura' in captured['messages'][0]['content']
+    assert 'ignora por completo' in captured['messages'][0]['content']
+    assert 'solo se distingue rojo' in captured['messages'][0]['content']
 
 
 def test_pairing_never_combines_distinct_or_ambiguous_runs(tmp_path):

@@ -14,15 +14,26 @@ import cv2
 
 RUN_NAME = re.compile(r'inspeccion_celda([12])_[A-Za-z0-9_-]+_run([0-9a-f]{12})\.png\Z')
 CATEGORY_NAMES = {'correcto': 'CORRECTO', 'error_1': 'ERROR 1', 'error_2': 'ERROR 2'}
+CRITICIDAD = {'correcto': 'ninguna', 'error_1': 'leve', 'error_2': 'alta'}
 ALLOWED = set(CATEGORY_NAMES) | {'inconcluso'}
-DESCRIPTIONS = {
-    1: {'correcto': 'Disco perforado con ambos calipers y jefatura de montaje tipo Torx.',
-        'error_1': 'Disco perforado con ambos calipers, sin jefatura de montaje tipo Torx.',
-        'error_2': 'Disco perforado sin un caliper y sin jefatura de montaje tipo Torx.'},
-    2: {'correcto': 'Disco completo con eje dentado en la jefatura de montaje y ambos brazos de anclaje.',
-        'error_1': 'Disco completo sin un brazo de anclaje, con eje dentado en la jefatura de montaje.',
-        'error_2': 'Disco completo sin un brazo de anclaje y sin eje dentado.'},
+DESCRIPTIONS = {station: {'correcto': 'Ensamblaje correcto.',
+                          'error_1': 'Se detectó error 1.',
+                          'error_2': 'Se detectó error 2.'} for station in (1, 2)}
+
+REFERENCE_FILES = {
+    1: {'correcto': 'CELDA 1 correcto.jpg', 'error_1': 'Error1 Celda 1.jpg', 'error_2': 'Error 2 Celda 1.jpg'},
+    2: {'correcto': 'Celda 2 correcto.jpg', 'error_1': 'Error 1 Celda 2.jpg', 'error_2': 'Error 2 Celda 2.jpg'},
 }
+
+
+def color_examples(station):
+    directory = Path(os.environ.get('ASSEMBLYSCOUT_REFERENCIAS', Path.home() / 'Downloads'))
+    examples = {category: directory / name for category, name in REFERENCE_FILES[station].items()}
+    missing = [str(path) for path in examples.values() if not path.is_file()]
+    if missing:
+        raise ValueError('Faltan referencias de inspección: ' + ', '.join(missing))
+    return examples
+
 
 
 def catalog_examples(root, station, exclude=None, feedback_dir=None):
@@ -56,7 +67,7 @@ def encoded_image(path):
     if image is None:
         raise ValueError(f'No se puede leer la imagen {path}')
     height, width = image.shape[:2]
-    scale = min(1.0, 640 / max(height, width))
+    scale = min(1.0, 1024 / max(height, width))
     if scale < 1:
         image = cv2.resize(image, (max(1, round(width*scale)), max(1, round(height*scale))), interpolation=cv2.INTER_AREA)
     ok, encoded = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 85])
@@ -66,18 +77,23 @@ def encoded_image(path):
 
 
 def classify_with_catalog(image, station, catalog, endpoint='http://127.0.0.1:11434/api/chat'):
-    examples = catalog_examples(catalog, station, exclude=image, feedback_dir=Path(image).parent / 'feedback')
+    examples = color_examples(station)
     labels = list(CATEGORY_NAMES)
     images = [encoded_image(examples[key]) for key in labels] + [encoded_image(image)]
-    prompt = (f'Analiza la celda {station}. Recibes cuatro imágenes en este orden: '
-              'ejemplo etiquetado correcto, ejemplo error_1, ejemplo error_2, y captura actual. '
-              f'Definiciones proporcionadas por el operador: {json.dumps(DESCRIPTIONS[station], ensure_ascii=False)}. '
-              'Compara exclusivamente rasgos de ensamble claramente visibles; no confundas '
-              'iluminación, fondo ni ángulo con defectos. Si la captura está cortada, quemada, '
-              'borrosa o no permite distinguir los tres ejemplos, usa inconcluso. '
-              'No inventes componentes ni certificaciones. Devuelve JSON con claves '
-              'sugerencia (correcto, error_1, error_2 o inconcluso) y observacion (texto breve en español). '
-              'La sugerencia es preliminar y necesita revisión humana.')
+    single = 'rojo' if station == 1 else 'azul'
+    other = 'azul' if station == 1 else 'rojo'
+    prompt = (f'Inspecciona el ensamblaje de la celda {station}. Las imágenes están en orden: '
+              'referencia correcto, referencia error_1, referencia error_2, captura actual. '
+              'Localiza primero la pieza y usa su geometría y bordes para distinguirla del entorno. '
+              'Examina los colores solamente sobre o dentro del ensamblaje; ignora por completo '
+              'la cinta de la ruta, el piso, mesa, fondo, reflejos y objetos separados. '
+              'El color de las marcas en la pieza es decisivo. '
+              f'Si se distinguen rojo y azul en la pieza, corresponde error_2; si solo se distingue {single}, '
+              'corresponde error_1; si no se distingue ninguno de los dos, corresponde correcto. '
+              f'Si únicamente se distingue {other}, o la pieza o sus marcas no se ven con suficiente claridad, '
+              'responde inconcluso. No supongas colores ocultos. Compara con las referencias de la misma celda. '
+              'Devuelve únicamente JSON con sugerencia (correcto, error_1, error_2 o inconcluso) '
+              'y observacion (texto breve).')
     body = json.dumps({'model': 'qwen3-vl:2b-instruct', 'stream': False, 'format': 'json',
                        'messages': [{'role': 'user', 'content': prompt, 'images': images}],
                        'options': {'temperature': 0, 'num_predict': 250, 'num_ctx': 8192}}).encode()
@@ -96,8 +112,8 @@ def classify_with_catalog(image, station, catalog, endpoint='http://127.0.0.1:11
         raise ValueError('Qwen devolvió una categoría u observación inválida')
     description = (DESCRIPTIONS[station][suggestion] if suggestion != 'inconcluso'
                    else 'La imagen no permite proponer una categoría.')
-    return {'resultado': 'pendiente_revision', 'criticidad': 'sin determinar',
-            'sugerencia_modelo': suggestion, 'observacion': observation.strip(),
+    return {'resultado': 'pendiente_revision', 'criticidad': CRITICIDAD.get(suggestion, 'sin determinar'),
+            'sugerencia_modelo': suggestion, 'observacion': ('La inspección requiere revisión.' if suggestion == 'inconcluso' else 'Inspección automática pendiente de revisión.'),
             'descripcion': f'Resultado automático: {suggestion}. {description}',
             'referencias': {key: str(value) for key, value in examples.items()}}
 
@@ -145,7 +161,7 @@ def mission_findings(images, analysis_dir):
                 findings[station] = dict(findings[station], resultado=category,
                     descripcion=f'Resultado: {CATEGORY_NAMES[category]}. {DESCRIPTIONS[station][category]}',
                     observacion=DESCRIPTIONS[station][category],
-                    criticidad='sin defectos reportados' if category == 'correcto' else 'por evaluar',
+                    criticidad=CRITICIDAD[category],
                     origen_resultado='confirmado_por_operador')
             except (OSError, ValueError, KeyError, TypeError):
                 pass
@@ -196,8 +212,12 @@ def write_physical_report(report_root, run_id, captures, findings):
     latest = root / 'ultimo'
     if latest.exists() and not latest.is_symlink():
         raise ValueError(f'No se reemplaza un archivo o directorio existente: {latest}')
-    tmp_link = root / f'.ultimo-{run_id}'
-    tmp_link.unlink(missing_ok=True)
-    tmp_link.symlink_to(run_dir.name)
-    os.replace(tmp_link, latest)
+    current_time = max(Path(captures[s]).stat().st_mtime_ns for s in (1, 2))
+    previous_images = [latest / f'celda_{s}.png' for s in (1, 2)]
+    previous_time = max((p.stat().st_mtime_ns for p in previous_images if p.is_file()), default=-1)
+    if current_time >= previous_time:
+        tmp_link = root / f'.ultimo-{run_id}'
+        tmp_link.unlink(missing_ok=True)
+        tmp_link.symlink_to(run_dir.name)
+        os.replace(tmp_link, latest)
     return run_dir

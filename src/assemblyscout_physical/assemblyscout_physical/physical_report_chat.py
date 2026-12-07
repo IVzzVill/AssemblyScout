@@ -3,12 +3,11 @@ import argparse
 import json
 from pathlib import Path
 import queue
-import subprocess
 import threading
 import tkinter as tk
 from tkinter import messagebox, scrolledtext
 import urllib.request
-import webbrowser
+import unicodedata
 from PIL import Image, ImageTk
 
 
@@ -43,6 +42,30 @@ def report_context(reports):
         compact.append({'recorrido_id': item.get('recorrido_id', ''),
                         'generado_en': item.get('generado_en', ''), 'celdas': cells})
     return json.dumps(compact, ensure_ascii=False)
+
+
+def quick_report_answer(question, reports):
+    normalized = ''.join(c for c in unicodedata.normalize('NFD', question.lower()) if unicodedata.category(c) != 'Mn')
+    if not ('report' in normalized and ('ultimos dos' in normalized or 'ultimas dos' in normalized or 'ultimos 2' in normalized)):
+        return None
+    if not reports:
+        return 'Todavía no hay reportes físicos completos.'
+    lines = []
+    for report in reversed(reports[-2:]):
+        cells = []
+        for number in ('1', '2'):
+            cell = report.get('celdas', {}).get(number, {})
+            result = cell.get('resultado', 'pendiente_revision')
+            suggestion = cell.get('sugerencia_modelo', 'inconcluso')
+            if result in ('correcto', 'error_1', 'error_2'):
+                value = result.replace('_', ' ') + ' (revisión guardada)'
+            elif suggestion in ('correcto', 'error_1', 'error_2'):
+                value = suggestion.replace('_', ' ') + ' (análisis automático; pendiente de revisión)'
+            else:
+                value = 'análisis pendiente o inconcluso'
+            cells.append(f'celda {number}: {value}')
+        lines.append(f"Recorrido {report.get('recorrido_id', 'sin ID')}: " + '; '.join(cells))
+    return '\n'.join(lines)
 
 
 def ask_qwen(question, reports, endpoint='http://127.0.0.1:11434/api/chat', model='qwen3-vl:2b-instruct'):
@@ -86,7 +109,6 @@ class PhysicalChat:
         controls = tk.Frame(root, bg='#101820')
         controls.pack(fill='x', padx=14, pady=4)
         tk.Button(controls, text='Ver último reporte', command=self.open_latest).pack(side='left')
-        tk.Button(controls, text='Abrir HTML', command=self.open_html).pack(side='left', padx=8)
         tk.Button(controls, text='Actualizar', command=self.update_status).pack(side='left', padx=8)
         entry_row = tk.Frame(root, bg='#101820')
         entry_row.pack(fill='x', padx=14, pady=(4, 14))
@@ -160,22 +182,12 @@ class PhysicalChat:
                 label = 'Resultado: pendiente'
             tk.Label(card, text=label, font=('Sans', 12, 'bold'), bg='white',
                      fg='#16703a' if result == 'correcto' else '#a34b00').pack(anchor='w', padx=10, pady=(5, 2))
+            tk.Label(card, text=f"Criticidad: {finding.get('criticidad', 'sin determinar')}",
+                     bg='white', fg='#18212b').pack(anchor='w', padx=10, pady=(0, 2))
             tk.Label(card, text=finding.get('descripcion', 'Sin descripción.'), wraplength=380,
                      justify='left', bg='white', fg='#18212b').pack(anchor='w', padx=10, pady=(2, 10))
         tk.Label(window, text=data.get('analisis_vlm_local', ''), wraplength=820, justify='left',
                  bg='#e9eef2', fg='#18212b', padx=12, pady=10).pack(fill='x', padx=18, pady=10)
-
-    def open_html(self):
-        path = self.report_dir / 'ultimo' / 'reporte.html'
-        if not path.is_file():
-            messagebox.showinfo('Sin reporte', 'Aún no hay un reporte completo de las dos celdas para abrir.')
-            return
-        try:
-            subprocess.Popen(['xdg-open', str(path.resolve())], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
-            if not webbrowser.open(path.resolve().as_uri()):
-                messagebox.showerror('No se pudo abrir', f'Abre manualmente:\n{path}')
 
     def send(self):
         question = self.entry.get().strip()
@@ -186,6 +198,10 @@ class PhysicalChat:
         reports = load_reports(self.report_dir)
         if not reports:
             self.append('AssemblyScout', 'Todavía no hay reportes físicos completos de ambas celdas.')
+            return
+        quick = quick_report_answer(question, reports)
+        if quick is not None:
+            self.append('AssemblyScout', quick)
             return
         self.busy = True
         self.button.configure(state='disabled')

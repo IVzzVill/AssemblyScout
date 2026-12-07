@@ -10,7 +10,7 @@ La Raspberry envía órdenes por USB a 115200 baudios. El ESP32 aplica un
 watchdog de 500 ms: si deja de recibir una orden válida, ambos motores se
 detienen. También devuelve los ticks de encoders, las distancias frontal y derecha, y la telemetría de la BMI270 en el mismo enlace serial.
 
-El mapa usado en el firmware es el cableado documentado por el equipo:
+El firmware utiliza el siguiente mapa de conexiones:
 
 | Función | GPIO ESP32 |
 |---|---:|
@@ -35,10 +35,8 @@ ros2 launch assemblyscout_hardware physical_base.launch.py transport:=serial ser
 
 El puerto se confirma antes con `ls /dev/ttyUSB* /dev/ttyACM*`.
 
-El puente publica `/physical/odom` a partir de los encoders. La primera
-calibración usa la prueba de 40 cm: 5202.5 ticks/m a la izquierda y 4615.0
-ticks/m a la derecha, con el encoder derecho invertido. Es una referencia
-provisional: se ajustará cuando haya espacio para medir un metro completo.
+El puente publica `/physical/odom` a partir de los encoders. La calibración configurada utiliza 5202.5 ticks/m a la izquierda y 4615.0
+ticks/m a la derecha, con el encoder derecho invertido.
 
 Los sensores frontal y derecho están comprobados. El sensor izquierdo se
 retiró del alcance físico y su XSHUT permanece en bajo para que no afecte el
@@ -47,10 +45,9 @@ y se combina con los encoders para estabilizar la odometría.
 
 ## Brazo con tres MG995
 
-La propuesta de señales del ESP32 reserva pines actualmente libres en el mapa
-del equipo. Debe verificarse en la shield antes de conectar los servos:
+Las señales de las articulaciones utilizan los siguientes pines; verifica las conexiones antes de alimentar los servos:
 
-| Articulación | GPIO propuesto | Función |
+| Articulación | GPIO | Función |
 |---|---:|---|
 | Torreta | GPIO 16 | PWM de posición |
 | Hombro | GPIO 17 | PWM de posición |
@@ -80,8 +77,7 @@ Las posiciones del brazo en Gazebo se expresan en radianes. La relación entre
 esos ángulos y los pulsos PWM físicos se calibra por articulación; no se debe
 suponer que es idéntica para los tres MG995.
 
-El firmware inicializa los servos físicos en las posiciones comprobadas de
-arranque: torreta 90°, hombro 120° y codo 180°. El puente ROS escucha los
+El firmware inicializa los servos físicos en las posiciones de arranque: torreta 90°, hombro 120° y codo 180°. El puente ROS escucha los
 temas de la simulación y convierte radianes a grados físicos alrededor del
 neutro configurado para cada articulación:
 

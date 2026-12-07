@@ -117,7 +117,12 @@ def main():
                     retry_after[image.name] = time.monotonic() + 30
                 job = None
             if job is None:
-                for image in sorted(directory.glob('inspeccion_celda*.png')):
+                candidates = [p for p in directory.glob('inspeccion_celda*.png') if RUN_NAME.fullmatch(p.name)]
+                latest = max(candidates, key=lambda p: p.stat().st_mtime, default=None)
+                current_run = RUN_NAME.fullmatch(latest.name).group(2) if latest else None
+                for image in sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True):
+                    if RUN_NAME.fullmatch(image.name).group(2) != current_run:
+                        continue
                     if (not NAME.fullmatch(image.name) or image.name in ignored
                             or (reports / (image.stem + '.json')).exists()
                             or time.monotonic() < retry_after.get(image.name, 0)):

@@ -11,7 +11,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/' + package_name + '/launch', ['launch/physical_robot.launch.py', 'launch/line_follow.launch.py', 'launch/physical_assistant.launch.py']),
+        ('share/' + package_name + '/launch', ['launch/physical_robot.launch.py', 'launch/line_follow.launch.py', 'launch/physical_assistant.launch.py', 'launch/digital_twin.launch.py']),
         ('share/' + package_name + '/config', ['config/physical_ekf.yaml']),
     ],
     install_requires=['setuptools'],
@@ -22,5 +22,6 @@ setup(
     license='Apache-2.0',
     entry_points={'console_scripts': ['line_preview = assemblyscout_physical.line_preview:main',
                                       'station_calibrator = assemblyscout_physical.station_calibrator:main',
-                                      'photo_transfer = assemblyscout_physical.photo_transfer:main']},
+                                      'photo_transfer = assemblyscout_physical.photo_transfer:main',
+                                      'digital_twin = assemblyscout_physical.digital_twin:main']},
 )
