@@ -27,25 +27,120 @@ def test_catalog_labels_are_separate_by_cell(tmp_path):
         catalog_examples(tmp_path, 2)
 
 
-def test_model_suggestion_never_becomes_confirmed_result(tmp_path, monkeypatch):
-    make_catalog(tmp_path)
+@pytest.mark.parametrize(
+    "station,red,blue,visible,expected,critical",
+    [
+        (1, False, False, True, "correcto", "ninguna"),
+        (1, True, False, True, "error_1", "leve"),
+        (1, True, True, True, "error_2", "alta"),
+        (1, False, True, True, "inconcluso", "sin determinar"),
+        (2, False, False, True, "correcto", "ninguna"),
+        (2, False, True, True, "error_1", "leve"),
+        (2, True, True, True, "error_2", "alta"),
+        (2, True, False, True, "inconcluso", "sin determinar"),
+        (1, False, False, False, "inconcluso", "sin determinar"),
+        (2, True, True, False, "inconcluso", "sin determinar"),
+    ]
+)
+def test_model_suggestion_never_becomes_confirmed_result(
+    tmp_path, monkeypatch, station,
+    red, blue, visible, expected, critical
+):
+
     image = tmp_path / 'actual.png'
-    assert cv2.imwrite(str(image), np.full((20, 20, 3), 120, np.uint8))
+
+    assert cv2.imwrite(
+        str(image),
+        np.full((20, 20, 3), 120, np.uint8)
+    )
+
     captured = {}
 
     def fake_open(request, timeout):
-        captured.update(json.loads(request.data))
-        result = {'done': True, 'message': {'content': json.dumps({'sugerencia': 'error_1', 'observacion': 'Revisar pieza'})}}
-        return io.BytesIO(json.dumps(result).encode())
 
-    monkeypatch.setattr('urllib.request.urlopen', fake_open)
-    result = classify_with_catalog(image, 1, tmp_path)
-    assert result['sugerencia_modelo'] == 'error_1'
+        captured.update(json.loads(request.data))
+
+        detection = {
+            'rojo': red,
+            'azul': blue,
+            'visible': visible,
+            'observacion': 'Evidencia visual de prueba'
+        }
+
+        result = {
+            'done': True,
+            'done_reason': 'stop',
+            'message': {
+                'content': json.dumps(detection)
+            }
+        }
+
+        return io.BytesIO(
+            json.dumps(result).encode()
+        )
+
+    monkeypatch.setattr(
+        'urllib.request.urlopen',
+        fake_open
+    )
+
+    result = classify_with_catalog(
+        image, station, tmp_path
+    )
+
+    assert result['sugerencia_modelo'] == expected
     assert result['resultado'] == 'pendiente_revision'
-    assert result['criticidad'] == 'leve'
-    assert len(captured['messages'][0]['images']) == 4
-    assert 'ignora por completo' in captured['messages'][0]['content']
-    assert 'solo se distingue rojo' in captured['messages'][0]['content']
+    assert result['criticidad'] == critical
+    assert result['referencias'] == {}
+
+    assert len(captured['messages'][0]['images']) == 1
+    assert captured['options']['num_ctx'] == 8192
+    assert captured['options']['num_predict'] == 1024
+
+    assert isinstance(captured['format'], dict)
+    assert 'Evidencia visual de prueba' in result['observacion']
+
+    assert set(result) == {
+        'resultado',
+        'criticidad',
+        'sugerencia_modelo',
+        'observacion',
+        'descripcion',
+        'referencias'
+    }
+
+
+def test_invalid_qwen_response_is_not_approved(
+    tmp_path, monkeypatch
+):
+
+    image = tmp_path / 'actual.png'
+
+    assert cv2.imwrite(
+        str(image),
+        np.full((20, 20, 3), 120, np.uint8)
+    )
+
+    def fake_open(request, timeout):
+
+        result = {
+            'done': True,
+            'message': {
+                'content': '{"rojo": false,'
+            }
+        }
+
+        return io.BytesIO(
+            json.dumps(result).encode()
+        )
+
+    monkeypatch.setattr(
+        'urllib.request.urlopen',
+        fake_open
+    )
+
+    with pytest.raises(ValueError):
+        classify_with_catalog(image, 1, tmp_path)
 
 
 def test_pairing_never_combines_distinct_or_ambiguous_runs(tmp_path):

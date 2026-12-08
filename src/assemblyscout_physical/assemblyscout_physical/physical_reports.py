@@ -76,46 +76,183 @@ def encoded_image(path):
     return base64.b64encode(encoded.tobytes()).decode('ascii')
 
 
-def classify_with_catalog(image, station, catalog, endpoint='http://127.0.0.1:11434/api/chat'):
-    examples = color_examples(station)
-    labels = list(CATEGORY_NAMES)
-    images = [encoded_image(examples[key]) for key in labels] + [encoded_image(image)]
-    single = 'rojo' if station == 1 else 'azul'
-    other = 'azul' if station == 1 else 'rojo'
-    prompt = (f'Inspecciona el ensamblaje de la celda {station}. Las imágenes están en orden: '
-              'referencia correcto, referencia error_1, referencia error_2, captura actual. '
-              'Localiza primero la pieza y usa su geometría y bordes para distinguirla del entorno. '
-              'Examina los colores solamente sobre o dentro del ensamblaje; ignora por completo '
-              'la cinta de la ruta, el piso, mesa, fondo, reflejos y objetos separados. '
-              'El color de las marcas en la pieza es decisivo. '
-              f'Si se distinguen rojo y azul en la pieza, corresponde error_2; si solo se distingue {single}, '
-              'corresponde error_1; si no se distingue ninguno de los dos, corresponde correcto. '
-              f'Si únicamente se distingue {other}, o la pieza o sus marcas no se ven con suficiente claridad, '
-              'responde inconcluso. No supongas colores ocultos. Compara con las referencias de la misma celda. '
-              'Devuelve únicamente JSON con sugerencia (correcto, error_1, error_2 o inconcluso) '
-              'y observacion (texto breve).')
-    body = json.dumps({'model': 'qwen3-vl:2b-instruct', 'stream': False, 'format': 'json',
-                       'messages': [{'role': 'user', 'content': prompt, 'images': images}],
-                       'options': {'temperature': 0, 'num_predict': 250, 'num_ctx': 8192}}).encode()
-    req = urllib.request.Request(endpoint, data=body, headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=600) as response:
-        result = json.load(response)
-    if not result.get('done'):
-        raise ValueError('Qwen no completó el análisis')
-    try:
-        parsed = json.loads(result['message']['content'])
-        suggestion = parsed.get('sugerencia', 'inconcluso')
-        observation = parsed.get('observacion', '')
-    except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
-        raise ValueError('Qwen no devolvió un resultado estructurado válido') from error
-    if not isinstance(suggestion, str) or suggestion not in ALLOWED or not isinstance(observation, str) or not observation.strip():
-        raise ValueError('Qwen devolvió una categoría u observación inválida')
-    description = (DESCRIPTIONS[station][suggestion] if suggestion != 'inconcluso'
-                   else 'La imagen no permite proponer una categoría.')
-    return {'resultado': 'pendiente_revision', 'criticidad': CRITICIDAD.get(suggestion, 'sin determinar'),
-            'sugerencia_modelo': suggestion, 'observacion': ('La inspección requiere revisión.' if suggestion == 'inconcluso' else 'Inspección automática pendiente de revisión.'),
-            'descripcion': f'Resultado automático: {suggestion}. {description}',
-            'referencias': {key: str(value) for key, value in examples.items()}}
+MODEL = "qwen3-vl:2b-instruct"
+
+PROMPT = """
+Analiza exclusivamente el ensamble principal de esta imagen.
+
+Ignora el piso, la mesa, el fondo, los reflejos,
+la cinta de navegacion y cualquier objeto externo.
+
+Identifica si existen marcas rojas y azules
+sobre el ensamble principal.
+
+No consideres colores de objetos externos.
+No inventes colores ni marcas.
+
+La ausencia de marcas es una condicion valida.
+
+Si puedes observar claramente la pieza,
+visible debe ser true, incluso cuando
+no exista ninguna marca roja ni azul.
+
+Una pieza claramente visible sin marcas debe
+tener rojo=false, azul=false y visible=true.
+
+Visible debe ser false solamente cuando
+el ensamble esta oculto, desenfocado,
+fuera del encuadre o no puede inspeccionarse
+con suficiente claridad.
+
+No confundas ausencia de marcas
+con falta de visibilidad.
+
+No clasifiques el ensamble.
+Solamente identifica las marcas presentes.
+
+Devuelve un objeto JSON con los campos:
+rojo, azul, visible y observacion.
+
+Rojo, azul y visible deben ser booleanos.
+La observacion debe contener maximo 20 palabras.
+"""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "rojo": {"type": "boolean"},
+        "azul": {"type": "boolean"},
+        "visible": {"type": "boolean"},
+        "observacion": {"type": "string"}
+    },
+    "required": [
+        "rojo",
+        "azul",
+        "visible",
+        "observacion"
+    ],
+    "additionalProperties": False
+}
+
+def consultar_qwen(image, endpoint):
+
+    body = {
+        "model": MODEL,
+        "stream": False,
+        "format": SCHEMA,
+        "messages": [{
+            "role": "user",
+            "content": PROMPT,
+            "images": [encoded_image(image)]
+        }],
+        "options": {
+            "temperature": 0,
+            "num_ctx": 8192,
+            "num_predict": 1024
+        }
+    }
+
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"}
+    )
+
+    with urllib.request.urlopen(
+        req, timeout=600
+    ) as response:
+        raw = json.load(response)
+
+    return raw
+
+def interpretar_respuesta(raw):
+
+    if not raw.get("done"):
+        raise ValueError("Inferencia incompleta")
+
+    if raw.get("done_reason") == "length":
+        raise ValueError("Limite de generacion alcanzado")
+
+    content = raw["message"]["content"]
+    parsed = json.loads(content)
+
+    for key in ("rojo", "azul", "visible"):
+        if type(parsed.get(key)) is not bool:
+            raise ValueError(f"Campo invalido: {key}")
+
+    if not isinstance(parsed.get("observacion"), str):
+        raise ValueError("Observacion invalida")
+
+    return parsed
+
+def clasificar(station, detection):
+
+    rojo = detection["rojo"]
+    azul = detection["azul"]
+    visible = detection["visible"]
+
+    if not visible:
+        prediction = "inconcluso"
+
+    elif rojo and azul:
+        prediction = "error_2"
+
+    elif not rojo and not azul:
+        prediction = "correcto"
+
+    elif station == 1 and rojo:
+        prediction = "error_1"
+
+    elif station == 2 and azul:
+        prediction = "error_1"
+
+    else:
+        prediction = "inconcluso"
+
+    return prediction
+
+
+def classify_with_catalog(
+    image,
+    station,
+    catalog,
+    endpoint='http://127.0.0.1:11434/api/chat'
+):
+    """Clasificador V3: percepcion multimodal y decision determinista."""
+
+    if station not in (1, 2):
+        raise ValueError("Celda de inspeccion invalida")
+
+    raw = consultar_qwen(image, endpoint)
+
+    detection = interpretar_respuesta(raw)
+
+    suggestion = clasificar(station, detection)
+
+    if suggestion != 'inconcluso':
+        description = DESCRIPTIONS[station][suggestion]
+        status = 'Inspección automática pendiente de revisión.'
+    else:
+        description = 'La imagen no permite proponer una categoría.'
+        status = 'La inspección requiere revisión.'
+
+    observation = detection['observacion'].strip()
+
+    if observation:
+        status += ' ' + observation
+
+    return {
+        'resultado': 'pendiente_revision',
+        'criticidad': CRITICIDAD.get(
+            suggestion, 'sin determinar'
+        ),
+        'sugerencia_modelo': suggestion,
+        'observacion': status,
+        'descripcion': (
+            f'Resultado automático: {suggestion}. {description}'
+        ),
+        'referencias': {}
+    }
 
 
 def mission_pairs(directory):
