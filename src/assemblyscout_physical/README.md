@@ -75,9 +75,11 @@ ros2 launch assemblyscout_physical physical_assistant.launch.py \
   receiver_bind:=IP_DE_LA_COMPUTADORA
 ```
 
-Ajusta la carpeta y la IP al equipo. El puerto predeterminado del receptor es `8765`. Las imágenes de una misma vuelta comparten un identificador y se presentan juntas en el reporte. El botón **Ver último reporte** abre las capturas y los resultados disponibles; el análisis puede aparecer como pendiente hasta que Qwen responda.
+Ajusta la carpeta y la IP al equipo. El puerto predeterminado del receptor es 8765. Las imágenes de una misma vuelta comparten un identificador y se presentan juntas en el reporte. El botón Ver último reporte abre las capturas y los resultados disponibles; el análisis puede aparecer como pendiente hasta que Qwen responda.
 
-Las referencias de inspección se buscan en `~/Downloads` o en la carpeta indicada por `ASSEMBLYSCOUT_REFERENCIAS`. Las sugerencias de Qwen son preliminares y requieren revisión del operador.
+El agente de inspección visual utiliza una arquitectura híbrida. Qwen3-VL analiza individualmente cada captura y genera una respuesta JSON con la presencia de marcas rojas y azules, la visibilidad del ensamble y una observación descriptiva. Un algoritmo determinista en Python establece la categoría y criticidad mediante reglas específicas para cada celda.
+
+Las imágenes de referencia se conservan como evidencia del desarrollo y para la evaluación experimental, pero no se utilizan directamente durante la inferencia de V3. Los resultados automáticos son preliminares y requieren revisión del operador.
 
 ## Modo manual y calibración
 
