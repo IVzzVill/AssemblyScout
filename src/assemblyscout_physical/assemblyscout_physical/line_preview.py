@@ -78,6 +78,7 @@ class LinePreview(Node):
         self.reading = {}
         self.image_time = self.state_time = -math.inf
         self.last_render_time = -math.inf
+        self.camera_stale = False
         self.ranges = None
         self.pose = None
         self.odom_stopped = False
@@ -126,8 +127,7 @@ class LinePreview(Node):
             self.frame, self.debug, self.reading = frame, debug, reading
             self.image_time = time.monotonic()
         except Exception as error:
-            self.image_time = -math.inf
-            self.get_logger().warning(str(error))
+            self.get_logger().warning(f'Fotograma de ruta descartado: {error}')
 
     def inspection_image(self, message):
         try:
@@ -213,6 +213,12 @@ class LinePreview(Node):
             elif self.ranges[1] < 0.075:
                 blocked = 'OBSTACULO DERECHA'
         fresh = now-self.image_time <= 0.5
+        if not fresh and not self.camera_stale:
+            self.get_logger().warning('Sin imagen reciente de la cámara de ruta; base detenida. Revisar cámara, USB y carga de la Raspberry.')
+            self.camera_stale = True
+        elif fresh and self.camera_stale:
+            self.get_logger().info('Imagen de cámara de ruta recuperada.')
+            self.camera_stale = False
         pose = self.pose if now-self.pose_time <= 0.3 else None
         nearby = self.ranges is not None and self.ranges[0] < .08
         evading = self.drive and (self.evasion.active or
