@@ -336,7 +336,7 @@ class LineControl:
             self.search_ready = True
         offset, heading = values
         # Limita la intensidad y el ritmo del giro a velocidades altas.
-        scale = min(0.8, self.speed / .04)
+        scale = min(0.6, self.speed / .04)
         target = scale * max(-0.30, min(0.30, -0.40 * offset - 0.30 * heading))
         change = 0.60 * scale * (dt if dt > 0 else 0.05)
         angular = self.last_turn + max(-change, min(change, target-self.last_turn))

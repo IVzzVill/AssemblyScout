@@ -78,6 +78,9 @@ class LinePreview(Node):
         self.reading = {}
         self.image_time = self.state_time = -math.inf
         self.last_render_time = -math.inf
+        self.last_debug_time = -math.inf
+        self.last_frame_processing = 0.0
+        self.last_slow_frame_warning = -math.inf
         self.camera_stale = False
         self.ranges = None
         self.pose = None
@@ -106,26 +109,35 @@ class LinePreview(Node):
         self.get_logger().info('Mision iniciada: contador de marcas a cero.')
 
     def image(self, message):
+        started = time.monotonic()
         try:
             frame = self.bridge.imgmsg_to_cv2(message, 'bgr8')
             if frame.shape[:2] != (480, 640):
                 frame = cv2.resize(frame, (640, 480), interpolation=cv2.INTER_LINEAR)
-            reading, debug = analyze_frame(frame, return_debug=True)
+            debug_due = self.debug is None or started - self.last_debug_time >= .2
+            result = analyze_frame(frame, return_debug=debug_due, detect_station=False)
+            if debug_due:
+                reading, debug = result
+            else:
+                reading, debug = result, self.debug
             marker = detect_marker(frame, final=self.control.station == 2 and self.control.phase == 'ruta')
             reading['marca_candidata'] = marker is not None
             reading['marca_estacion_roja'] = self.marker_confirmation.update(marker is not None)
-            lower_debug = debug[int(debug.shape[0]*.48):int(debug.shape[0]*.92)]
-            old_red = (lower_debug[:, :, 2] > 150) & (lower_debug[:, :, 1] < 120) & (lower_debug[:, :, 0] < 120)
-            lower_debug[old_red] = (55, 55, 55)
-            cv2.rectangle(debug, (0, 75), (640, 115), (0, 0, 0), -1)
-            marker_label = ('MARCA CONFIRMADA' if reading['marca_estacion_roja'] else
-                            'MARCA CANDIDATA' if marker is not None else 'SIN MARCA CONFIRMADA')
-            cv2.putText(debug, marker_label, (15, 101), 0, .55, (0, 255, 255), 2)
-            if marker is not None:
-                x, y, w, h = marker
-                cv2.rectangle(debug, (x, y), (x+w, y+h), (255, 255, 255), 2)
+            if debug_due:
+                cv2.rectangle(debug, (0, 75), (640, 115), (0, 0, 0), -1)
+                marker_label = ('MARCA CONFIRMADA' if reading['marca_estacion_roja'] else
+                                'MARCA CANDIDATA' if marker is not None else 'SIN MARCA CONFIRMADA')
+                cv2.putText(debug, marker_label, (15, 101), 0, .55, (0, 255, 255), 2)
+                if marker is not None:
+                    x, y, w, h = marker
+                    cv2.rectangle(debug, (x, y), (x+w, y+h), (255, 255, 255), 2)
+                self.last_debug_time = started
             self.frame, self.debug, self.reading = frame, debug, reading
             self.image_time = time.monotonic()
+            self.last_frame_processing = self.image_time - started
+            if self.last_frame_processing > .2 and self.image_time - self.last_slow_frame_warning >= 5.0:
+                self.get_logger().warning(f'Procesamiento de cámara de ruta lento: {self.last_frame_processing:.2f} s por fotograma.')
+                self.last_slow_frame_warning = self.image_time
         except Exception as error:
             self.get_logger().warning(f'Fotograma de ruta descartado: {error}')
 
@@ -214,7 +226,7 @@ class LinePreview(Node):
                 blocked = 'OBSTACULO DERECHA'
         fresh = now-self.image_time <= 0.5
         if not fresh and not self.camera_stale:
-            self.get_logger().warning('Sin imagen reciente de la cámara de ruta. Revisar cámara, USB y carga de la Raspberry.')
+            self.get_logger().warning(f'Sin imagen reciente de la cámara de ruta; último procesamiento {self.last_frame_processing:.2f} s. Revisar cámara, USB y carga de la Raspberry.')
             self.camera_stale = True
         elif fresh and self.camera_stale:
             self.get_logger().info('Imagen de cámara de ruta recuperada.')

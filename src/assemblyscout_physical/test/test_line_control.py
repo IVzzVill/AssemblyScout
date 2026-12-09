@@ -442,7 +442,7 @@ def test_steering_reversal_uses_speed_scaled_historical_rate():
     ctl.last_time = 0.0
     v, turn, _ = ctl.step(.1, reading(offset=.8), True, True)
     assert v > 0
-    assert turn >= .15 - .60 * (.028 / .04) * .1 - 1e-9
+    assert turn >= .15 - .60 * .6 * .1 - 1e-9
 
 
 def test_final_candidate_temporarily_slows_without_stopping():
@@ -508,5 +508,5 @@ def test_steering_is_less_sharp_at_default_speed():
     ctl = LineControl(speed=.04)
     for n in range(20):
         _, turn, _ = ctl.step(n*.1, reading(offset=.5), True, True)
-    assert abs(turn + .16) < 1e-8
+    assert abs(turn + .12) < 1e-8
     assert ctl.speed == .04

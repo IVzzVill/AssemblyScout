@@ -110,7 +110,7 @@ def _band_center_x(mask, top_fraction, bottom_fraction):
     return moments['m10'] / moments['m00'], pixels
 
 
-def analyze_frame(frame, return_debug=False):
+def analyze_frame(frame, return_debug=False, detect_station=True):
     """Devuelve posición lateral, dirección y confianza de la cinta azul.
 
     ``desviacion`` centra el chasis en la cinta. ``angulo_linea`` compara el
@@ -124,8 +124,8 @@ def analyze_frame(frame, return_debug=False):
     roi_bottom = int(height * 0.92)
     roi = frame[roi_top:roi_bottom, :]
     _hsv, blue = _blue_route_mask(roi)
-    red = _station_red_mask(roi)
-    station_red = _has_station_red(red)
+    red = _station_red_mask(roi) if detect_station else np.zeros(roi.shape[:2], dtype=np.uint8)
+    station_red = _has_station_red(red) if detect_station else False
     route = _select_route_component(blue)
 
     centers = []

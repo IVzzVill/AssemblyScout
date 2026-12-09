@@ -90,3 +90,14 @@ def test_ignores_robot_shadow_even_when_it_crosses_the_floor():
     reading = analyze_frame(frame)
 
     assert reading['ruta_negra'] is False
+
+
+def test_physical_mode_preserves_route_measurements_without_legacy_red_detection():
+    image = blank_frame()
+    cv2.line(image, (320, 450), (320, 235), ROUTE_BLUE, 22)
+    cv2.rectangle(image, (230, 390), (420, 420), (0, 0, 255), -1)
+    normal = analyze_frame(image)
+    physical = analyze_frame(image, detect_station=False)
+    for key in ('ruta_negra', 'desviacion', 'angulo_linea', 'confianza_ruta', 'franja_cercana'):
+        assert physical[key] == normal[key]
+    assert normal['marca_estacion_roja'] and not physical['marca_estacion_roja']
