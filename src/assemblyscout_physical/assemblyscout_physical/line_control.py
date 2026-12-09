@@ -3,7 +3,7 @@ import math
 
 
 class LineControl:
-    def __init__(self, speed=0.04, delays=(3.0, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=18.0, require_marker_odom=False):
+    def __init__(self, speed=0.037, delays=(1.5, 3.0), dwell=7.0, distances=(0.12, 0.12), turn_direction=-1, final_delay=18.0, require_marker_odom=False):
         self.speed = speed
         self.delays = delays
         self.dwell = dwell
@@ -172,6 +172,12 @@ class LineControl:
             self.red_time = self.clear_time = self.visible_time = 0.0
             self.reset_tracking()
             return 0.0, 0.0, ('PAUSA' if not enabled else 'OBSTACULO / SENSORES' if obstacle else 'SIN IMAGEN')
+        if (self.require_marker_odom and self.phase in ('ruta', 'conteo')
+                and (pose is None or not all(math.isfinite(v) for v in pose))):
+            if self.phase == 'conteo':
+                self.cross_failed = True
+                self.cross_reason = 'SIN ODOMETRIA'
+            return 0.0, 0.0, 'SIN ODOMETRIA - DETENIDO'
         if self.phase == 'fin':
             return 0.0, 0.0, 'RECORRIDO TERMINADO - ESPACIO PARA OTRA VUELTA'
         if self.phase == 'giro_final':
@@ -336,7 +342,7 @@ class LineControl:
             self.search_ready = True
         offset, heading = values
         # Limita la intensidad y el ritmo del giro a velocidades altas.
-        scale = min(0.6, self.speed / .04)
+        scale = min(0.55, self.speed / .04)
         target = scale * max(-0.30, min(0.30, -0.40 * offset - 0.30 * heading))
         change = 0.60 * scale * (dt if dt > 0 else 0.05)
         angular = self.last_turn + max(-change, min(change, target-self.last_turn))

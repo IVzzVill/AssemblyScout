@@ -16,7 +16,8 @@ def start_nodes(context):
                                'pixel_format': LaunchConfiguration('camera_format'), 'image_width': 320, 'image_height': 240,
                                'framerate': ParameterValue(LaunchConfiguration('camera_fps'), value_type=float),
                                'io_method': 'mmap'}],
-                  remappings=[('image_raw', '/assemblyscout/base/camera/image')], output='screen')
+                  remappings=[('image_raw', '/assemblyscout/base/camera/image')], output='screen',
+                  respawn=True, respawn_delay=2.0)
     viewer = Node(package='assemblyscout_physical', executable='line_preview',
                   parameters=[{key: ParameterValue(LaunchConfiguration(key), value_type=kind)
                                for key, kind in [('drive', bool), ('speed', float),
@@ -32,7 +33,8 @@ def start_nodes(context):
                                'camera_name': 'yuji_inspection', 'pixel_format': LaunchConfiguration('yuji_format'),
                                'image_width': 640, 'image_height': 360, 'framerate': 15.0,
                                'io_method': 'mmap'}],
-                  remappings=[('image_raw', '/assemblyscout/arm/camera/image')], output='screen')
+                  remappings=[('image_raw', '/assemblyscout/arm/camera/image')], output='screen',
+                  respawn=True, respawn_delay=2.0)
     bridge = Node(package='assemblyscout_hardware', executable='esp32_bridge',
                   condition=IfCondition(LaunchConfiguration('drive')),
                   parameters=[{'transport': 'serial', 'serial_port': LaunchConfiguration('serial_port'),
@@ -44,7 +46,7 @@ def start_nodes(context):
     return [
         *[RegisterEventHandler(OnProcessExit(target_action=node,
                on_exit=[EmitEvent(event=Shutdown(reason='Componente de seguimiento cerrado'))]))
-          for node in (camera, inspection_camera, viewer, bridge)],
+          for node in (viewer, bridge)],
         camera, inspection_camera, bridge, viewer, transfer,
     ]
 
@@ -61,8 +63,8 @@ def generate_launch_description():
         DeclareLaunchArgument('calibration_mode', default_value='false'),
         DeclareLaunchArgument('final_turn_direction', default_value='-1'),
         DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
-        DeclareLaunchArgument('speed', default_value='0.04'),
-        DeclareLaunchArgument('station1_delay', default_value='3.0'),
+        DeclareLaunchArgument('speed', default_value='0.037'),
+        DeclareLaunchArgument('station1_delay', default_value='1.5'),
         DeclareLaunchArgument('station2_delay', default_value='3.0'),
         DeclareLaunchArgument('final_delay', default_value='18.0'),
         DeclareLaunchArgument('station1_distance', default_value='0.12'),

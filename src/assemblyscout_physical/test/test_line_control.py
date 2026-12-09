@@ -199,7 +199,7 @@ def test_marker_rearms_when_blue_temporarily_disappears_after_station():
 
 
 def test_marker_never_rearms_during_red_countdown():
-    ctl = LineControl()
+    ctl = LineControl(delays=(3.0, 3.0))
     ctl.step(0, reading(True), True, True)
     for tick in range(1, 20):
         ctl.step(tick*.1, reading(False), True, True)
@@ -384,7 +384,7 @@ def test_missing_line_does_not_search_with_unknown_clearance():
 
 
 def test_default_speed():
-    assert LineControl().step(0, reading(), True, True)[0] == .04
+    assert LineControl().step(0, reading(), True, True)[0] == .037
 
 
 def test_final_marker_seen_during_search_aligns_before_counting():
@@ -442,7 +442,7 @@ def test_steering_reversal_uses_speed_scaled_historical_rate():
     ctl.last_time = 0.0
     v, turn, _ = ctl.step(.1, reading(offset=.8), True, True)
     assert v > 0
-    assert turn >= .15 - .60 * .6 * .1 - 1e-9
+    assert turn >= .15 - .60 * .55 * .1 - 1e-9
 
 
 def test_final_candidate_temporarily_slows_without_stopping():
@@ -508,5 +508,20 @@ def test_steering_is_less_sharp_at_default_speed():
     ctl = LineControl(speed=.04)
     for n in range(20):
         _, turn, _ = ctl.step(n*.1, reading(offset=.5), True, True)
-    assert abs(turn + .12) < 1e-8
+    assert abs(turn + .11) < 1e-8
     assert ctl.speed == .04
+
+
+def test_route_waits_for_odometry_and_resumes_when_it_returns():
+    ctl = LineControl(require_marker_odom=True)
+    assert ctl.step(0, reading(), True, True, pose=None)[:2] == (0, 0)
+    assert ctl.step(.1, reading(), True, True, pose=(0, 0, 0))[0] > 0
+
+
+def test_station_approach_waits_and_resumes_after_odometry_returns():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, reading(), True, True, pose=None)[:2] == (0, 0)
+    assert ctl.cross_failed and ctl.cross_reason == 'SIN ODOMETRIA'
+    assert ctl.step(.2, reading(), True, True, pose=(0, 0, 0), allow_obstacle_resume=True)[0] > 0
+    assert not ctl.cross_failed and ctl.station == 1

@@ -57,6 +57,7 @@ class Esp32Bridge(Node):
         self.last_command_time = None
         self.last_wire_line = None
         self.serial_buffer = b''
+        self.next_serial_retry = 0.0
         self.odom_x = 0.0
         self.odom_y = 0.0
         self.odom_heading = 0.0
@@ -130,7 +131,10 @@ class Esp32Bridge(Node):
         line = arm_position_line(joint, degrees, self.sequence)
         self.last_wire_line = line
         if self.serial is not None:
-            self.serial.write(line.encode('utf-8'))
+            try:
+                self.serial.write(line.encode('utf-8'))
+            except Exception as error:
+                self.serial_disconnected(error)
         elif self.transport_name == 'dry_run':
             self.get_logger().info(f'Brazo simulado recibe: {line.strip()}')
 
@@ -147,14 +151,45 @@ class Esp32Bridge(Node):
         result.angular.z = max(-angular_limit, min(angular_limit, self.last_command.angular.z))
         return result
 
+    def serial_disconnected(self, error):
+        """Descarta órdenes antiguas y espera datos nuevos tras reconectar."""
+        try:
+            if self.serial is not None:
+                self.serial.close()
+        except Exception:
+            pass
+        self.serial = None
+        self.serial_buffer = b''
+        self.last_command = Twist()
+        self.last_command_time = None
+        self.last_encoder_ticks = None
+        self.last_odom_time = None
+        self.next_serial_retry = time.monotonic() + 2.0
+        self.publish_status('Conexión ESP32 interrumpida; esperando reconexión.')
+        self.get_logger().warning(f'Conexión ESP32 interrumpida: {error}')
+
     def exchange(self):
+        if self.transport_name == 'serial' and self.serial is None:
+            now = time.monotonic()
+            if now < self.next_serial_retry:
+                return
+            self.next_serial_retry = now + 2.0
+            self.open_transport()
+            if self.serial is None:
+                return
+            # El primer comando tras reconectar es siempre detenerse.
+            self.last_command = Twist()
+            self.last_command_time = None
         command = self.clamp_command()
         self.sequence += 1
         wire_line = command_line(command.linear.x, command.angular.z, self.sequence)
         self.last_wire_line = wire_line
         if self.serial is not None:
-            self.serial.write(wire_line.encode('utf-8'))
-            self.read_serial()
+            try:
+                self.serial.write(wire_line.encode('utf-8'))
+                self.read_serial()
+            except Exception as error:
+                self.serial_disconnected(error)
         elif self.transport_name == 'dry_run' and self.sequence % 20 == 0:
             self.get_logger().info(f'ESP32 simulado recibe: {wire_line.strip()}')
 

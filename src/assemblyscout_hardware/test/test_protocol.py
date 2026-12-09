@@ -67,3 +67,34 @@ def test_imu_yaw_rate_converts_degrees_per_second_to_radians():
 def test_parse_state_rejects_invalid_distance():
     with pytest.raises(ValueError):
         parse_state('{"type":"state","front_m":-0.1}')
+
+
+def test_serial_disconnect_clears_old_command_and_encoder_baseline():
+    from types import SimpleNamespace
+    from geometry_msgs.msg import Twist
+    statuses, warnings = [], []
+    serial = SimpleNamespace(close=lambda: None)
+    node = SimpleNamespace(serial=serial, serial_buffer=b'partial', last_command=Twist(),
+                           last_command_time=12.0, last_encoder_ticks=(10, 20),
+                           last_odom_time=object(), publish_status=statuses.append,
+                           get_logger=lambda: SimpleNamespace(warning=warnings.append))
+    Esp32Bridge.serial_disconnected(node, OSError('serial lost'))
+    assert node.serial is None and node.serial_buffer == b''
+    assert node.last_command_time is None and node.last_encoder_ticks is None
+    assert node.last_odom_time is None and statuses and warnings
+
+
+def test_reconnection_first_command_is_zero():
+    from types import SimpleNamespace
+    from geometry_msgs.msg import Twist
+    import json
+    sent = []
+    node = SimpleNamespace(transport_name='serial', serial=None, next_serial_retry=0,
+                           last_command=Twist(), last_command_time=100.0, sequence=0,
+                           read_serial=lambda: None)
+    node.last_command.linear.x = 0.1
+    node.open_transport = lambda: setattr(node, 'serial', SimpleNamespace(write=sent.append))
+    node.clamp_command = lambda: node.last_command
+    Esp32Bridge.exchange(node)
+    assert json.loads(sent[0])['linear_mps'] == 0.0
+    assert node.last_command_time is None
