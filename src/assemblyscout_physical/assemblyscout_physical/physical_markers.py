@@ -44,7 +44,7 @@ def detect_marker(frame, final=False):
 
 class MarkerConfirmation:
     """Dos candidatos en tres cuadros recientes; exige candidato actual."""
-    def __init__(self, window_seconds=.30):
+    def __init__(self, window_seconds=.8):
         self.window_seconds = window_seconds
         self.recent = deque(maxlen=3)
 

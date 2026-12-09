@@ -68,3 +68,10 @@ def test_rejects_red_bar_without_crossing_blue():
     cv2.rectangle(image, (250, 365), (390, 375), (255, 0, 0), -1)
     cv2.rectangle(image, (245, 395), (395, 408), (0, 0, 255), -1)
     assert detect_marker(image) is None
+
+
+def test_confirmation_tolerates_slow_frames_but_rejects_old_detection():
+    detector = MarkerConfirmation()
+    assert not detector.update(True, 0.0)
+    assert detector.update(True, .6)
+    assert not detector.update(True, 1.5)

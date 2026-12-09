@@ -240,6 +240,8 @@ class LineControl:
                 self.phase = 'conteo'
                 self.elapsed = 0.0
                 self.cross_origin = None
+        if self.phase == 'ruta' and self.station < 2 and self.marker_ready and reading.get('marca_candidata') and not red:
+            return 0.0, 0.0, 'MARCA CANDIDATA - ESPERANDO CONFIRMACION'
         valid = (reading.get('ruta_negra') and reading.get('confianza_ruta', 0) >= 0.6
                  and reading.get('franja_cercana') == 0)
         values = (reading.get('desviacion'), reading.get('angulo_linea'))

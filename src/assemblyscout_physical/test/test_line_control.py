@@ -464,3 +464,19 @@ def test_curve_loss_never_continues_forward():
     ctl = armed()
     assert ctl.step(.6, {}, True, True, pose=(0, 0, 0))[0] == 0
     assert ctl.step(1.1, {}, True, True, pose=(0, 0, 0))[0] == 0
+
+
+def test_candidate_stops_until_confirmed_and_enters_station_protocol():
+    ctl = LineControl(require_marker_odom=True)
+    candidate = dict(reading(), marca_candidata=True)
+    assert ctl.step(0.0, candidate, True, True, pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.station == 0 and ctl.phase == 'ruta'
+    confirmed = dict(reading(True), marca_candidata=True)
+    ctl.step(.6, confirmed, True, True, pose=(0, 0, 0))
+    assert ctl.station == 1 and ctl.phase == 'conteo'
+
+
+def test_rejected_candidate_allows_route_to_continue():
+    ctl = LineControl()
+    assert ctl.step(0, dict(reading(), marca_candidata=True), True, True)[:2] == (0, 0)
+    assert ctl.step(.1, reading(), True, True)[0] > 0
