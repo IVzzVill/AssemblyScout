@@ -512,16 +512,35 @@ def test_steering_is_less_sharp_at_default_speed():
     assert ctl.speed == .04
 
 
-def test_route_waits_for_odometry_and_resumes_when_it_returns():
+def test_manual_recovery_requires_fresh_data_and_clear_sensors():
     ctl = LineControl(require_marker_odom=True)
-    assert ctl.step(0, reading(), True, True, pose=None)[:2] == (0, 0)
-    assert ctl.step(.1, reading(), True, True, pose=(0, 0, 0))[0] > 0
+    ctl.cross_failed, ctl.cross_reason = True, 'SIN ODOMETRIA'
+    assert not ctl.recover_telemetry_interruption(False, (0, 0, 0), True)
+    assert not ctl.recover_telemetry_interruption(True, None, True)
+    assert not ctl.recover_telemetry_interruption(True, (0, 0, 0), False)
+    assert ctl.cross_failed
+    assert ctl.recover_telemetry_interruption(True, (0, 0, 0), True)
+    assert not ctl.cross_failed
 
 
-def test_station_approach_waits_and_resumes_after_odometry_returns():
+def test_manual_recovery_does_not_clear_obstacle_or_reset_station():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.station, ctl.phase = 1, 'conteo'
+    ctl.cross_failed, ctl.cross_reason = True, 'OBSTACULO FRENTE'
+    assert not ctl.recover_telemetry_interruption(True, (0, 0, 0), True)
+    assert ctl.station == 1 and ctl.phase == 'conteo'
+
+
+def test_marker_still_requires_odometry_before_confirming():
+    ctl = LineControl(require_marker_odom=True)
+    assert ctl.step(0, reading(True), True, True, pose=None)[:2] == (0, 0)
+    assert ctl.station == 0 and ctl.phase == 'ruta'
+
+
+def test_first_station_countdown_completes_if_odometry_briefly_disappears():
     ctl = LineControl(require_marker_odom=True)
     ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
-    assert ctl.step(.1, reading(), True, True, pose=None)[:2] == (0, 0)
-    assert ctl.cross_failed and ctl.cross_reason == 'SIN ODOMETRIA'
-    assert ctl.step(.2, reading(), True, True, pose=(0, 0, 0), allow_obstacle_resume=True)[0] > 0
-    assert not ctl.cross_failed and ctl.station == 1
+    assert ctl.station == 1 and ctl.phase == 'conteo'
+    for i in range(1, 18):
+        ctl.step(i * .1, reading(), True, True, pose=None)
+    assert ctl.phase == 'parada' and ctl.station == 1

@@ -329,7 +329,7 @@ class LinePreview(Node):
             banner = np.zeros((100, 1280, 3), dtype=np.uint8)
             mode = 'FISICO' if self.drive else 'SOLO VISION (sin motores)'
             cv2.putText(banner, f'{mode} | MARCAS {self.control.station}/3 | {label}', (12, 25), 0, 0.55, (0, 255, 255), 2)
-            cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa/inicio | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
+            cv2.putText(banner, f'v={linear:.3f} m/s giro={angular:.3f} rad/s | Espacio: pausa | R: recuperar | Q: salir', (12, 55), 0, 0.55, (255, 255, 255), 1)
             hint = ('MARCA LISTA' if self.control.marker_ready else
                     'MARCA BLOQUEADA: esperar separacion y avanzar 12 cm')
             cv2.putText(banner, self.photo_message or hint, (12, 83), 0, 0.52, (255, 255, 255), 1)
@@ -376,6 +376,14 @@ class LinePreview(Node):
                 pass
             else:
                 self.enabled = not self.enabled
+            self.stop()
+        elif key in (ord('r'), ord('R')):
+            clear = (self.ranges is not None and now-self.state_time <= .5
+                     and all(.12 <= distance <= 2.0 for distance in self.ranges))
+            if self.enabled and not blocked and self.control.recover_telemetry_interruption(fresh, pose, clear):
+                self.get_logger().info('Recuperación manual activada: datos de cámara, odometría y sensores disponibles.')
+            else:
+                self.get_logger().warning('No se puede recuperar: revisa imagen, odometría y sensores; o no hay interrupción pendiente.')
             self.stop()
         elif key in (10, 13) and self.drive and self.control.phase == 'parada' and self.control.station in (1, 2) and self.capture_attempted and not self.photo_saved:
             self.save_inspection(now)

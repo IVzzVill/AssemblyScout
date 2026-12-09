@@ -128,6 +128,17 @@ class LineControl:
         self.was_moving = False
         return True
 
+    def recover_telemetry_interruption(self, image_fresh, pose, safety_clear):
+        if (not self.cross_failed or self.cross_reason not in ('SIN IMAGEN', 'SIN ODOMETRIA')
+                or not image_fresh or not safety_clear or pose is None
+                or not all(math.isfinite(v) for v in pose)):
+            return False
+        self.cross_failed = False
+        self.cross_reason = ''
+        self.cross_origin = None
+        self.was_moving = False
+        return True
+
     def step(self, now, reading, fresh, enabled, obstacle=False, pose=None, allow_obstacle_resume=False,
              search_clear=True, base_stopped=None):
         dt = 0.0 if self.last_time is None else max(0.0, min(0.2, now-self.last_time))
@@ -172,12 +183,6 @@ class LineControl:
             self.red_time = self.clear_time = self.visible_time = 0.0
             self.reset_tracking()
             return 0.0, 0.0, ('PAUSA' if not enabled else 'OBSTACULO / SENSORES' if obstacle else 'SIN IMAGEN')
-        if (self.require_marker_odom and self.phase in ('ruta', 'conteo')
-                and (pose is None or not all(math.isfinite(v) for v in pose))):
-            if self.phase == 'conteo':
-                self.cross_failed = True
-                self.cross_reason = 'SIN ODOMETRIA'
-            return 0.0, 0.0, 'SIN ODOMETRIA - DETENIDO'
         if self.phase == 'fin':
             return 0.0, 0.0, 'RECORRIDO TERMINADO - ESPACIO PARA OTRA VUELTA'
         if self.phase == 'giro_final':
