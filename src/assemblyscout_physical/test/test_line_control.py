@@ -480,3 +480,11 @@ def test_rejected_candidate_allows_route_to_continue():
     ctl = LineControl()
     assert ctl.step(0, dict(reading(), marca_candidata=True), True, True)[:2] == (0, 0)
     assert ctl.step(.1, reading(), True, True)[0] > 0
+
+
+def test_steering_is_less_sharp_at_default_speed():
+    ctl = LineControl(speed=.04)
+    for n in range(20):
+        _, turn, _ = ctl.step(n*.1, reading(offset=.5), True, True)
+    assert abs(turn + .16) < 1e-8
+    assert ctl.speed == .04
