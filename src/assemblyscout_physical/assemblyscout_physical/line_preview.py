@@ -31,7 +31,7 @@ class LinePreview(Node):
         self.declare_parameter('auto_inspection', False)
         self.declare_parameter('calibration_mode', False)
         self.declare_parameter('final_turn_direction', -1)
-        self.declare_parameter('speed', 0.028)
+        self.declare_parameter('speed', 0.04)
         self.declare_parameter('station1_delay', 3.0)
         self.declare_parameter('station2_delay', 3.0)
         self.declare_parameter('final_delay', 18.0)
@@ -107,8 +107,6 @@ class LinePreview(Node):
     def image(self, message):
         try:
             frame = self.bridge.imgmsg_to_cv2(message, 'bgr8')
-            # El detector se calibró en 640x480; escalar conserva sus umbrales
-            # mientras reduce a una cuarta parte los datos de cámara en ROS.
             if frame.shape[:2] != (480, 640):
                 frame = cv2.resize(frame, (640, 480), interpolation=cv2.INTER_LINEAR)
             reading, debug = analyze_frame(frame, return_debug=True)

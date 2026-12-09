@@ -13,7 +13,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def start_nodes(context):
     camera = Node(package='usb_cam', executable='usb_cam_node_exe', name='line_camera',
                   parameters=[{'video_device': os.path.realpath(LaunchConfiguration('camera').perform(context)), 'camera_name': 'c920_line',
-                               'pixel_format': 'yuyv', 'image_width': 320, 'image_height': 240,
+                               'pixel_format': 'yuyv', 'image_width': 640, 'image_height': 480,
                                'framerate': ParameterValue(LaunchConfiguration('camera_fps'), value_type=float),
                                'io_method': 'mmap'}],
                   remappings=[('image_raw', '/assemblyscout/base/camera/image')], output='screen')
@@ -52,14 +52,14 @@ def start_nodes(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('camera', default_value='/dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920-video-index0'),
-        DeclareLaunchArgument('camera_fps', default_value='20.0'),
+        DeclareLaunchArgument('camera_fps', default_value='15.0'),
         DeclareLaunchArgument('yuji_device', default_value='/dev/v4l/by-id/usb-Web_Camera_Web_Camera_202604081837-video-index0'),
         DeclareLaunchArgument('drive', default_value='false'),
         DeclareLaunchArgument('auto_inspection', default_value='true'),
         DeclareLaunchArgument('calibration_mode', default_value='false'),
         DeclareLaunchArgument('final_turn_direction', default_value='-1'),
         DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
-        DeclareLaunchArgument('speed', default_value='0.028'),
+        DeclareLaunchArgument('speed', default_value='0.04'),
         DeclareLaunchArgument('station1_delay', default_value='3.0'),
         DeclareLaunchArgument('station2_delay', default_value='3.0'),
         DeclareLaunchArgument('final_delay', default_value='18.0'),

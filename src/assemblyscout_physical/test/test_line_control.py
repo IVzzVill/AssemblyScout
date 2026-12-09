@@ -361,8 +361,8 @@ def test_missing_line_does_not_search_with_unknown_clearance():
     assert ctl.search_attempts == 0
 
 
-def test_lower_default_speed():
-    assert LineControl().step(0, reading(), True, True)[0] == .028
+def test_default_speed():
+    assert LineControl().step(0, reading(), True, True)[0] == .04
 
 
 def test_final_marker_seen_during_search_aligns_before_counting():
@@ -413,7 +413,7 @@ def test_noisy_line_does_not_instantly_reverse_steering():
 
 
 def test_steering_reversal_uses_speed_scaled_historical_rate():
-    ctl = LineControl()
+    ctl = LineControl(speed=.028)
     ctl.last_turn = .15
     ctl.filtered_offset = .8
     ctl.filtered_heading = 0.0
