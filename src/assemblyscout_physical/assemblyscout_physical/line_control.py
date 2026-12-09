@@ -37,6 +37,8 @@ class LineControl:
         self.cross_origin = None
         self.cross_failed = False
         self.cross_reason = ''
+        self.blind_since = None
+        self.blind_origin = None
         self.turn_start = None
         self.turn_time = None
         self.turn_failed = False
@@ -132,6 +134,31 @@ class LineControl:
         self.last_time = now
         previous_motion = self.was_moving
         self.was_moving = False
+        if fresh:
+            self.blind_since = None
+            self.blind_origin = None
+        if (self.phase == 'conteo' and not fresh and enabled and not obstacle and not self.cross_failed
+                and self.require_marker_odom and self.marker_accepted_pose is not None
+                and pose is not None and all(math.isfinite(v) for v in pose)):
+            if self.blind_since is None:
+                self.blind_since = now
+                self.blind_origin = pose
+            x0, y0, yaw0 = self.marker_accepted_pose
+            traveled = math.hypot(pose[0]-self.blind_origin[0], pose[1]-self.blind_origin[1])
+            total = math.hypot(pose[0]-x0, pose[1]-y0)
+            limit = self.distances[self.station-1] if self.station in (1, 2) else .02*self.final_delay+.05
+            if traveled < .10 and total < limit and 0 <= now-self.blind_since < 3.0:
+                if previous_motion:
+                    self.elapsed += dt
+                if self.station in (1, 2) and self.elapsed >= self.delays[self.station-1]:
+                    self.phase = 'parada'
+                    return 0.0, 0.0, f'PARADA CELDA {self.station}'
+                if self.station == 3 and self.elapsed >= self.final_delay:
+                    self.phase = 'giro_final'
+                    return 0.0, 0.0, 'TERCERA MARCA - DETENIDO'
+                yaw_error = math.atan2(math.sin(yaw0-pose[2]), math.cos(yaw0-pose[2]))
+                self.was_moving = True
+                return min(self.speed, .02), max(-.12, min(.12, yaw_error)), 'MARCA: AVANCE CON ODOMETRIA'
         if not enabled or obstacle or not fresh:
             self.final_stop_since = None
             if self.phase == 'giro_final' and self.turn_start is not None:

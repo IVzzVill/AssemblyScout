@@ -214,7 +214,7 @@ class LinePreview(Node):
                 blocked = 'OBSTACULO DERECHA'
         fresh = now-self.image_time <= 0.5
         if not fresh and not self.camera_stale:
-            self.get_logger().warning('Sin imagen reciente de la cámara de ruta; base detenida. Revisar cámara, USB y carga de la Raspberry.')
+            self.get_logger().warning('Sin imagen reciente de la cámara de ruta. Revisar cámara, USB y carga de la Raspberry.')
             self.camera_stale = True
         elif fresh and self.camera_stale:
             self.get_logger().info('Imagen de cámara de ruta recuperada.')

@@ -55,10 +55,32 @@ def test_final_approach_resumes_after_obstacle_clears_without_reset():
 def test_approach_automatically_resumes_after_image_returns():
     ctl = LineControl(require_marker_odom=True)
     ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
-    ctl.step(.1, {}, False, True, pose=(0, 0, 0))
-    assert ctl.cross_failed
+    assert ctl.step(.1, {}, False, True, pose=(0, 0, 0))[0] > 0
+    assert not ctl.cross_failed
     assert ctl.step(.2, reading(), True, True, pose=(0, 0, 0), allow_obstacle_resume=True)[0] > 0
-    assert not ctl.cross_failed and ctl.station == 1
+    assert ctl.station == 1 and ctl.phase == 'conteo'
+
+
+def test_no_image_approach_stops_at_limit_or_without_odometry():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, False, True, pose=(0, 0, 0))[0] > 0
+    assert ctl.step(.2, {}, False, True, pose=(.11, 0, 0))[:2] == (0, 0)
+    ctl = LineControl(require_marker_odom=True)
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, False, True, pose=None)[:2] == (0, 0)
+
+
+def test_no_image_approach_stops_at_obstacle_and_timeout():
+    ctl = LineControl(require_marker_odom=True)
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    assert ctl.step(.1, {}, False, True, pose=(0, 0, 0))[0] > 0
+    assert ctl.step(.2, {}, False, True, obstacle='OBSTACULO FRENTE', pose=(0, 0, 0))[:2] == (0, 0)
+    assert ctl.step(.3, {}, False, True, pose=(0, 0, 0))[:2] == (0, 0)
+    ctl = LineControl(require_marker_odom=True)
+    ctl.step(0, reading(True), True, True, pose=(0, 0, 0))
+    ctl.step(.1, {}, False, True, pose=(0, 0, 0))
+    assert ctl.step(3.2, {}, False, True, pose=(0, 0, 0))[:2] == (0, 0)
 
 
 def test_turn_resumes_after_obstacle_without_losing_orientation():
